@@ -33,7 +33,7 @@ export const register = async (req, res) => {
     }
 
     const existingUser = await User.findOne({ email: email.toLowerCase() });
-    if (existingUser) {
+    if (existingUser && existingUser.isVerified) {
       return res.status(409).json({
         success: false,
         message: 'Email này đã được sử dụng. Vui lòng đăng nhập hoặc chọn email khác',
@@ -46,25 +46,38 @@ export const register = async (req, res) => {
     const otpCode = generateOtp();
     const otpExpires = new Date(Date.now() + 10 * 60 * 1000);
 
-    const newUser = await User.create({
-      email: email.toLowerCase(),
-      passwordHash,
-      name: displayName,
-      fullName: displayName,
-      isVerified: false,
-      otp: {
-        code: otpCode,
-        expiresAt: otpExpires,
-      },
-    });
+    let targetUser;
+    if (existingUser && !existingUser.isVerified) {
+      existingUser.passwordHash = passwordHash;
+      existingUser.name = displayName;
+      existingUser.fullName = displayName;
+      existingUser.otp = { code: otpCode, expiresAt: otpExpires };
+      targetUser = await existingUser.save();
+    } else {
+      targetUser = await User.create({
+        email: email.toLowerCase(),
+        passwordHash,
+        name: displayName,
+        fullName: displayName,
+        isVerified: false,
+        otp: {
+          code: otpCode,
+          expiresAt: otpExpires,
+        },
+      });
+    }
 
-    await sendOtpEmail(newUser.email, otpCode);
+    const mailRes = await sendOtpEmail(targetUser.email, otpCode);
 
     return res.status(201).json({
       success: true,
       requireOtp: true,
-      message: 'Đăng ký thành công! Vui lòng nhập mã OTP gửi tới email của bạn.',
-      email: newUser.email,
+      emailSent: mailRes?.success !== false,
+      message:
+        mailRes?.success === false
+          ? 'Tài khoản đã được tạo nhưng hệ thống gửi mail đang bận. Vui lòng thử bấm Gửi lại mã OTP.'
+          : 'Đăng ký thành công! Vui lòng nhập mã OTP gửi tới email của bạn.',
+      email: targetUser.email,
     });
   } catch (error) {
     console.error('[Register Error]:', error);
