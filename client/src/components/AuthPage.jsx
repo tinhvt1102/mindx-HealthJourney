@@ -119,11 +119,20 @@ export default function AuthPage({ onLoginSuccess }) {
           setIsOtpStep(true);
           setCountdown(60);
           setCanResend(false);
-          setSuccessMessage(
-            isEn
-              ? 'Verification code has been sent to your email. Please check your inbox.'
-              : 'Mã xác thực đã được gửi đến email của bạn. Vui lòng kiểm tra hộp thư.'
-          );
+          if (data.emailSent === false) {
+            setErrorMessage(
+              data.message ||
+                (isEn
+                  ? 'Account created, but email delivery failed. Please check mail configuration or resend OTP.'
+                  : 'Tài khoản đã tạo nhưng gửi mail OTP thất bại. Vui lòng kiểm tra cấu hình email hoặc thử gửi lại.')
+            );
+          } else {
+            setSuccessMessage(
+              isEn
+                ? 'Verification code has been sent to your email. Please check your inbox.'
+                : 'Mã xác thực đã được gửi đến email của bạn. Vui lòng kiểm tra hộp thư.'
+            );
+          }
         } else {
           localStorage.setItem('health_token', data.token);
           localStorage.setItem('health_user', JSON.stringify(data.user));
