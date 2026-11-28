@@ -20,6 +20,9 @@ const createTransporter = () => {
     host,
     port,
     secure: port === 465, // true cho port 465, false cho 587
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
     auth: {
       user,
       pass,
@@ -48,7 +51,7 @@ export const sendOtpEmail = async (toEmail, otpCode) => {
 
   // CHẾ ĐỘ PRODUCTION: Gửi email HTML thật qua Gmail SMTP
   const mailOptions = {
-    from: `"HealthJourney" <${process.env.EMAIL_FROM || process.env.SMTP_USER}>`,
+    from: `"HealthJourney" <${process.env.EMAIL_FROM || process.env.EMAIL_USER || process.env.SMTP_USER}>`,
     to: toEmail,
     subject: `[HealthJourney] Mã xác thực OTP của bạn: ${otpCode}`,
     html: `
@@ -79,7 +82,8 @@ export const sendOtpEmail = async (toEmail, otpCode) => {
     return { success: true, mode: 'smtp' };
   } catch (error) {
     console.error('[Email Error]: Không thể gửi mail:', error.message);
-    throw error;
+    console.log('🔑 [OTP FALLBACK LOG] Email:', toEmail, '| OTP:', otpCode);
+    return { success: false, mode: 'fallback', error: error.message };
   }
 };
 
@@ -116,7 +120,7 @@ export const sendCriticalAlertEmail = async (toEmail, alertData) => {
   }
 
   const mailOptions = {
-    from: `"HealthJourney Khẩn Cấp" <${process.env.EMAIL_FROM || process.env.SMTP_USER}>`,
+    from: `"HealthJourney Khẩn Cấp" <${process.env.EMAIL_FROM || process.env.EMAIL_USER || process.env.SMTP_USER}>`,
     to: toEmail,
     subject,
     html: `
