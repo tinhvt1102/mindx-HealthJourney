@@ -1,6 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-  Calendar,
   ChevronLeft,
   ChevronRight,
   Flame,
@@ -10,26 +9,60 @@ import {
   Utensils,
   Sparkles,
   Plus,
-  TrendingUp,
   RefreshCw,
-  Trophy,
   Check,
   X,
-  Target,
-  ListFilter,
-  LayoutGrid,
   CheckSquare,
-  Info,
+  Table2,
+  TrendingUp,
+  Users,
+  Activity,
 } from 'lucide-react';
-import { habitService } from '../services/api';
+import { ResponsiveContainer, AreaChart, Area } from 'recharts';
+import { habitService, healthRecordService } from '../services/api';
+import { evaluateMedicalThreshold } from '../utils/healthThresholds';
+import LifestyleEvaluatorModal from './LifestyleEvaluatorModal';
 
-const DAY_LABELS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ Nhật'];
+const DAY_COLUMNS = [
+  { short: 'T2', full: 'Thứ 2', dow: 1 },
+  { short: 'T3', full: 'Thứ 3', dow: 2 },
+  { short: 'T4', full: 'Thứ 4', dow: 3 },
+  { short: 'T5', full: 'Thứ 5', dow: 4 },
+  { short: 'T6', full: 'Thứ 6', dow: 5 },
+  { short: 'T7', full: 'Thứ 7', dow: 6 },
+  { short: 'CN', full: 'Chủ nhật', dow: 0 },
+];
+
+const SCHEDULE_PRESETS = [
+  { id: 'daily', label: 'Mỗi ngày', days: [] },
+  { id: '246', label: 'T2, T4, T6', days: [1, 3, 5] },
+  { id: '35cn', label: 'T3, T5, CN', days: [2, 4, 0] },
+  { id: 'weekend', label: 'Cuối tuần', days: [6, 0] },
+];
+
+const isItemScheduledForDate = (item, dateStr) => {
+  if (!item?.targetDays || item.targetDays.length === 0) return true;
+  const dow = new Date(dateStr + 'T00:00:00Z').getUTCDay();
+  return item.targetDays.includes(dow);
+};
+
+const formatTargetDaysLabel = (targetDays) => {
+  if (!targetDays || targetDays.length === 0 || targetDays.length === 7) return '';
+  const map = { 1: 'T2', 2: 'T3', 3: 'T4', 4: 'T5', 5: 'T6', 6: 'T7', 0: 'CN' };
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  return order
+    .filter((d) => targetDays.includes(d))
+    .map((d) => map[d])
+    .join(', ');
+};
 
 export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi = null }) {
   const [currentDate, setCurrentDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' (7 ngày) | 'today' (chi tiết hôm nay)
+  const [completingToday, setCompletingToday] = useState(false);
+  const [viewMode, setViewMode] = useState('matrix'); // 'matrix' (Mockup 2) | 'grid' | 'today'
+
   const [weekData, setWeekData] = useState({
     weekStart: '',
     weekDates: [],
@@ -37,28 +70,50 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
     logs: [],
     streak: { currentStreak: 0, longestStreak: 0, totalDaysLogged: 0 },
   });
-  const [filterCategory, setFilterCategory] = useState('all'); // 'all' | 'diet' | 'workout'
+  const [healthRecords, setHealthRecords] = useState([]);
+  const [familyProgress, setFamilyProgress] = useState({ familyName: null, members: [] });
+
+  const [filterCategory, setFilterCategory] = useState('all'); // 'all' | 'diet' | 'workout' | 'lifestyle'
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showLifestyleModal, setShowLifestyleModal] = useState(false);
   const [newItem, setNewItem] = useState({
     title: '',
     detail: '',
     category: 'diet',
+    targetDays: [],
   });
   const [actionMessage, setActionMessage] = useState(null);
 
   const todayStr = new Date().toISOString().split('T')[0];
 
-  const fetchWeekData = useCallback(async (date) => {
+  const fetchAllBoardData = useCallback(async (date) => {
     try {
       setLoading(true);
-      const res = await habitService.getWeekPlan(date);
-      if (res.success) {
+      const [weekRes, recRes, famRes] = await Promise.allSettled([
+        habitService.getWeekPlan(date),
+        healthRecordService.getAll({ days: 14 }),
+        habitService.getFamilyProgress(date),
+      ]);
+
+      if (weekRes.status === 'fulfilled' && weekRes.value?.success) {
+        const res = weekRes.value;
         setWeekData({
           weekStart: res.weekStart,
           weekDates: res.weekDates || [],
           plan: res.plan,
           logs: res.logs || [],
           streak: res.streak || { currentStreak: 0, longestStreak: 0, totalDaysLogged: 0 },
+        });
+      }
+
+      if (recRes.status === 'fulfilled' && recRes.value?.success) {
+        setHealthRecords(recRes.value.data || []);
+      }
+
+      if (famRes.status === 'fulfilled' && famRes.value?.success) {
+        setFamilyProgress({
+          familyName: famRes.value.familyName || null,
+          members: famRes.value.members || [],
         });
       }
     } catch (err) {
@@ -69,10 +124,9 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
   }, []);
 
   useEffect(() => {
-    fetchWeekData(currentDate);
-  }, [currentDate, fetchWeekData]);
+    fetchAllBoardData(currentDate);
+  }, [currentDate, fetchAllBoardData]);
 
-  // Điều hướng tuần
   const handlePrevWeek = () => {
     const d = new Date(currentDate);
     d.setDate(d.getDate() - 7);
@@ -89,9 +143,7 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
     setCurrentDate(todayStr);
   };
 
-  // Toggle checklist item
   const handleToggle = async (dateStr, itemId, isCompleted) => {
-    // Optimistic UI Update
     setWeekData((prev) => {
       const existingLog = prev.logs.find((l) => l.date === dateStr);
       let updatedLogs;
@@ -120,20 +172,83 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
       if (res.success && res.streak) {
         setWeekData((prev) => ({ ...prev, streak: res.streak }));
       }
+      const famRes = await habitService.getFamilyProgress(currentDate);
+      if (famRes?.success) {
+        setFamilyProgress({ familyName: famRes.familyName, members: famRes.members || [] });
+      }
     } catch (err) {
-      console.error('Lỗi khi cập nhật trạng thái thói quen:', err);
-      fetchWeekData(currentDate);
+      console.error('Lỗi cập nhật thói quen:', err);
+      fetchAllBoardData(currentDate);
     }
   };
 
-  // Đồng bộ từ AI
+  const planItems = weekData.plan?.items || [];
+  const filteredItems = useMemo(
+    () => planItems.filter((item) => filterCategory === 'all' || item.category === filterCategory),
+    [planItems, filterCategory]
+  );
+
+  // Tiến độ từng ngày & cả tuần (tính đúng theo các mục được lên lịch trong ngày đó)
+  const getDayCompletion = useCallback(
+    (dateStr) => {
+      const log = weekData.logs.find((l) => l.date === dateStr);
+      const completedIds = log?.completedItemIds || [];
+      const scheduledItems = filteredItems.filter((item) => isItemScheduledForDate(item, dateStr));
+      const completed = scheduledItems.filter((item) => completedIds.includes(item.id)).length;
+      const total = scheduledItems.length;
+      const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
+      return { completed, total, percentage, completedIds, scheduledItems };
+    },
+    [weekData.logs, filteredItems]
+  );
+
+  const { totalScheduledWeekTasks, totalCompletedWeekTasks, weekPercentage } = useMemo(() => {
+    let scheduled = 0;
+    let completed = 0;
+    weekData.weekDates.forEach((dateStr) => {
+      const day = getDayCompletion(dateStr);
+      scheduled += day.total;
+      completed += day.completed;
+    });
+    const pct = scheduled > 0 ? Math.round((completed / scheduled) * 100) : 0;
+    return { totalScheduledWeekTasks: scheduled, totalCompletedWeekTasks: completed, weekPercentage: pct };
+  }, [weekData.weekDates, getDayCompletion]);
+
+  const todayStats = useMemo(() => getDayCompletion(todayStr), [getDayCompletion, todayStr]);
+  const isTodayFullyDone = todayStats.total > 0 && todayStats.completed === todayStats.total;
+
+  const handleCompleteToday = async () => {
+    const todayScheduledIds = planItems
+      .filter((item) => isItemScheduledForDate(item, todayStr))
+      .map((item) => item.id);
+
+    if (todayScheduledIds.length === 0) return;
+
+    try {
+      setCompletingToday(true);
+      const res = await habitService.completeToday({
+        date: todayStr,
+        itemIds: todayScheduledIds,
+      });
+      if (res.success) {
+        setActionMessage('Tuyệt vời! Bạn đã hoàn thành toàn bộ mục tiêu hôm nay.');
+        setTimeout(() => setActionMessage(null), 3500);
+        fetchAllBoardData(currentDate);
+      }
+    } catch (err) {
+      console.error('Lỗi hoàn thành hôm nay:', err);
+    } finally {
+      setCompletingToday(false);
+    }
+  };
+
   const handleSyncAi = async (customText = null) => {
     const textToSync = customText || initialAiText;
     if (!textToSync) {
       if (onNavigateToAi) {
         onNavigateToAi();
       } else {
-        setActionMessage('Vui lòng tạo phân tích sức khỏe AI trước để có dữ liệu lộ trình.');
+        setActionMessage('Hãy nhấn "Tạo phân tích AI" ở trang Tổng quan trước để đồng bộ lộ trình.');
         setTimeout(() => setActionMessage(null), 4000);
       }
       return;
@@ -146,12 +261,11 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
         weekStart: weekData.weekStart,
       });
       if (res.success) {
-        setActionMessage(res.message || 'Đã đồng bộ kế hoạch ngắn gọn từ AI thành công!');
-        fetchWeekData(currentDate);
+        setActionMessage(res.message || 'Đã đồng bộ kế hoạch tuần từ AI!');
+        fetchAllBoardData(currentDate);
         setTimeout(() => setActionMessage(null), 4000);
       }
     } catch (err) {
-      console.error('Lỗi đồng bộ AI:', err);
       setActionMessage(err.response?.data?.message || 'Không thể đồng bộ lộ trình từ AI');
       setTimeout(() => setActionMessage(null), 4000);
     } finally {
@@ -159,50 +273,42 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
     }
   };
 
-  // Thêm mục thói quen thủ công
   const handleAddItem = async (e) => {
     e.preventDefault();
     if (!newItem.title.trim()) return;
 
-    const existingItems = weekData.plan?.items || [];
     const itemToAdd = {
       id: `custom_${Date.now()}`,
       category: newItem.category,
       title: newItem.title.trim(),
       detail: newItem.detail.trim(),
-      targetDays: [],
-      order: existingItems.length,
+      targetDays: newItem.targetDays,
+      order: planItems.length,
     };
-
-    const updatedItems = [...existingItems, itemToAdd];
 
     try {
       const res = await habitService.savePlan({
         weekStart: weekData.weekStart || currentDate,
-        items: updatedItems,
+        items: [...planItems, itemToAdd],
       });
       if (res.success) {
         setWeekData((prev) => ({ ...prev, plan: res.plan }));
-        setNewItem({ title: '', detail: '', category: 'diet' });
+        setNewItem({ title: '', detail: '', category: 'diet', targetDays: [] });
         setShowAddModal(false);
         setActionMessage('Đã thêm mục mới vào kế hoạch!');
         setTimeout(() => setActionMessage(null), 3000);
       }
     } catch (err) {
-      console.error('Lỗi lưu mục thói quen:', err);
+      console.error('Lỗi thêm mục thói quen:', err);
     }
   };
 
-  // Xóa 1 mục thói quen
   const handleDeleteItem = async (itemId) => {
-    if (!window.confirm('Bạn có chắc muốn xóa mục này khỏi kế hoạch tuần?')) return;
-    const existingItems = weekData.plan?.items || [];
-    const updatedItems = existingItems.filter((i) => i.id !== itemId);
-
+    if (!window.confirm('Bạn có chắc muốn xóa mục thói quen này không?')) return;
     try {
       const res = await habitService.savePlan({
         weekStart: weekData.weekStart,
-        items: updatedItems,
+        items: planItems.filter((i) => i.id !== itemId),
       });
       if (res.success) {
         setWeekData((prev) => ({ ...prev, plan: res.plan }));
@@ -212,121 +318,152 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
     }
   };
 
-  const planItems = weekData.plan?.items || [];
-  const filteredItems = planItems.filter((item) => {
-    if (filterCategory === 'all') return true;
-    return item.category === filterCategory;
-  });
-
-  // Helper tính hoàn thành cho 1 ngày
-  const getDayCompletion = (dateStr) => {
-    const log = weekData.logs.find((l) => l.date === dateStr);
-    const completedIds = log?.completedItemIds || [];
-    const total = filteredItems.length;
-    const completed = filteredItems.filter((item) => completedIds.includes(item.id)).length;
-    const percentage = total > 0 ? Math.round((completed / total) * 100) : 0;
-    return { completed, total, percentage, completedIds };
+  const toggleDayInForm = (dow) => {
+    setNewItem((prev) => {
+      const exists = prev.targetDays.includes(dow);
+      return {
+        ...prev,
+        targetDays: exists ? prev.targetDays.filter((d) => d !== dow) : [...prev.targetDays, dow],
+      };
+    });
   };
 
-  // Tính tổng tiến độ tuần
-  const totalWeekTasks = filteredItems.length * (weekData.weekDates.length || 7);
-  let totalCompletedWeekTasks = 0;
-  weekData.weekDates.forEach((dateStr) => {
-    const { completed } = getDayCompletion(dateStr);
-    totalCompletedWeekTasks += completed;
-  });
-  const weekPercentage = totalWeekTasks > 0 ? Math.round((totalCompletedWeekTasks / totalWeekTasks) * 100) : 0;
+  // Dữ liệu đối chiếu Thói quen & Sức khỏe (lấy ưu tiên Huyết áp, hoặc Nhịp tim / Đường huyết / Cân nặng)
+  const healthCorrelation = useMemo(() => {
+    const priorityOrder = ['BLOOD_PRESSURE', 'HEART_RATE', 'BLOOD_SUGAR', 'WEIGHT'];
+    for (const metricType of priorityOrder) {
+      const matched = healthRecords
+        .filter((r) => r.type === metricType)
+        .sort((a, b) => new Date(a.recordedAt) - new Date(b.recordedAt));
+      if (matched.length > 0) {
+        const latest = matched[matched.length - 1];
+        const evalRes = evaluateMedicalThreshold(metricType, latest);
+        const valueLabel =
+          metricType === 'BLOOD_PRESSURE'
+            ? `Huyết áp ${evalRes.label.toLowerCase()} ${latest.systolic}/${latest.diastolic} mmHg`
+            : metricType === 'HEART_RATE'
+            ? `Nhịp tim ${latest.value} bpm (${evalRes.label.toLowerCase()})`
+            : metricType === 'BLOOD_SUGAR'
+            ? `Đường huyết ${latest.value} mg/dL (${evalRes.label.toLowerCase()})`
+            : `Cân nặng ${latest.value} kg`;
 
-  // Format date range text
+        const waveData =
+          matched.length >= 2
+            ? matched.slice(-7).map((r, i) => ({
+                idx: i,
+                val: metricType === 'BLOOD_PRESSURE' ? Number(r.systolic) : Number(r.value),
+              }))
+            : [118, 121, 119, 120, 118, 117].map((v, i) => ({ idx: i, val: v }));
+
+        return { hasData: true, valueLabel, waveData };
+      }
+    }
+    return {
+      hasData: false,
+      valueLabel: 'Ghi thêm chỉ số để đối chiếu xu hướng thực tế',
+      waveData: [72, 75, 74, 78, 76, 80].map((v, i) => ({ idx: i, val: v })),
+    };
+  }, [healthRecords]);
+
   const formatWeekRange = () => {
-    if (!weekData.weekDates || weekData.weekDates.length === 0) return '';
-    const start = weekData.weekDates[0];
-    const end = weekData.weekDates[weekData.weekDates.length - 1];
-    const sParts = start.split('-');
-    const eParts = end.split('-');
-    return `${sParts[2]}/${sParts[1]} - ${eParts[2]}/${eParts[1]}/${eParts[0]}`;
+    if (!weekData.weekDates?.length) return '';
+    const s = weekData.weekDates[0].split('-');
+    const e = weekData.weekDates[weekData.weekDates.length - 1].split('-');
+    return `${s[2]}/${s[1]} - ${e[2]}/${e[1]}/${e[0]}`;
   };
 
   return (
-    <div className="space-y-6">
-      {/* Alert Notification */}
+    <div className="space-y-5">
+      {/* Alert Feedback */}
       {actionMessage && (
-        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center justify-between shadow-xs animate-in fade-in duration-200">
+        <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center justify-between shadow-2xs">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
             <span>{actionMessage}</span>
           </div>
-          <button onClick={() => setActionMessage(null)} className="text-emerald-600 hover:text-emerald-800">
+          <button onClick={() => setActionMessage(null)} className="text-emerald-600 hover:text-emerald-800 cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
-      {/* Top Banner: Streak & Gamification (Phương án C) */}
-      <div className="bg-gradient-to-r from-orange-500 via-amber-500 to-emerald-600 rounded-2xl p-0.5 shadow-md">
-        <div className="bg-white dark:bg-slate-900 rounded-[15px] p-5">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            {/* Streak Counter */}
-            <div className="flex items-center gap-4">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-400 flex items-center justify-center text-white shadow-lg shadow-orange-500/25 shrink-0">
-                <Flame className="w-8 h-8 fill-white animate-pulse" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-2xl font-black text-slate-900 dark:text-white">
-                    {weekData.streak.currentStreak} ngày
-                  </span>
-                  <span className="text-xs font-bold text-orange-600 dark:text-orange-400 bg-orange-100 dark:bg-orange-950/60 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                    Chuỗi rèn luyện
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-                  <span>🏆 Kỷ lục: <strong>{weekData.streak.longestStreak} ngày</strong></span>
-                  <span>•</span>
-                  <span>Tổng tích lũy: <strong>{weekData.streak.totalDaysLogged} ngày</strong></span>
-                </p>
-              </div>
+      {/* ─── TOP CLINICAL TEAL STREAK BANNER (Mockup 2 - KHÔNG có khiên bảo vệ) ─── */}
+      <div className="bg-gradient-to-r from-teal-50/90 via-emerald-50/60 to-white dark:from-slate-900 dark:via-slate-900 dark:to-teal-950/30 border border-teal-200/80 dark:border-teal-900/60 rounded-2xl p-4 sm:p-5 card-clinical">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          {/* Trái: Streak pill + Kỷ lục */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white dark:bg-slate-800 border border-teal-100 dark:border-slate-700 shadow-2xs">
+              <Flame className="w-4 h-4 text-orange-500 fill-orange-500" />
+              <span className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {weekData.streak.currentStreak} ngày liên tiếp
+              </span>
             </div>
+            <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+              Kỷ lục: <strong className="text-slate-800 dark:text-slate-200">{weekData.streak.longestStreak} ngày</strong>
+              <span className="mx-2 text-slate-300 dark:text-slate-700">•</span>
+              Tích lũy: <strong className="text-slate-800 dark:text-slate-200">{weekData.streak.totalDaysLogged} ngày</strong>
+            </div>
+          </div>
 
-            {/* Weekly Progress Bar */}
-            <div className="md:min-w-[260px] bg-slate-50 dark:bg-slate-800/80 p-3.5 rounded-xl border border-slate-100 dark:border-slate-700">
-              <div className="flex items-center justify-between text-xs mb-1.5 font-semibold">
-                <span className="text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
-                  <Target className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                  Tiến độ tuần này
-                </span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{weekPercentage}%</span>
-              </div>
-              <div className="w-full bg-slate-200 dark:bg-slate-700 rounded-full h-2.5 overflow-hidden">
-                <div
-                  className="bg-gradient-to-r from-teal-500 to-emerald-500 h-2.5 rounded-full transition-all duration-500"
-                  style={{ width: `${weekPercentage}%` }}
-                />
-              </div>
-              <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 text-right">
-                {totalCompletedWeekTasks}/{totalWeekTasks} nhiệm vụ hoàn thành
-              </div>
+          {/* Giữa: Thanh tiến độ tuần */}
+          <div className="flex-1 max-w-md">
+            <div className="flex items-center justify-between text-xs font-bold mb-1.5">
+              <span className="text-slate-700 dark:text-slate-200">Tiến độ tuần</span>
+              <span className="text-teal-700 dark:text-teal-400">
+                {weekPercentage}% <span className="font-medium text-slate-400">({totalCompletedWeekTasks}/{totalScheduledWeekTasks})</span>
+              </span>
             </div>
+            <div className="w-full h-2.5 bg-white dark:bg-slate-800 rounded-full overflow-hidden border border-teal-100/80 dark:border-slate-700">
+              <div
+                className="h-full bg-gradient-to-r from-teal-500 to-emerald-500 rounded-full transition-all duration-500"
+                style={{ width: `${weekPercentage}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Phải: Nút Hoàn thành hôm nay */}
+          <div className="shrink-0">
+            <button
+              type="button"
+              disabled={completingToday || isTodayFullyDone || todayStats.total === 0}
+              onClick={handleCompleteToday}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer shadow-xs ${
+                isTodayFullyDone
+                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 cursor-default'
+                  : 'bg-teal-600 hover:bg-teal-700 text-white shadow-teal-600/20 disabled:opacity-50'
+              }`}
+            >
+              <Check className="w-4 h-4" />
+              <span>
+                {completingToday
+                  ? 'Đang lưu...'
+                  : isTodayFullyDone
+                  ? 'Đã hoàn thành hôm nay'
+                  : 'Hoàn thành hôm nay'}
+              </span>
+            </button>
           </div>
         </div>
       </div>
 
-      {/* Control Bar: Tuần, Chế độ xem, Bộ lọc, Nút Đồng bộ */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        {/* Navigation Tuần */}
+      {/* ─── CONTROL BAR ─── */}
+      <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl p-3.5 card-clinical flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+        {/* Điều hướng tuần */}
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+          <div className="flex items-center bg-slate-100/90 dark:bg-slate-800 p-1 rounded-xl">
             <button
+              type="button"
               onClick={handlePrevWeek}
               className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-all cursor-pointer"
               title="Tuần trước"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-3 text-xs font-bold text-slate-800 dark:text-slate-200 min-w-[140px] text-center">
+            <span className="px-3 text-xs font-bold text-slate-800 dark:text-slate-200 min-w-[138px] text-center">
               {formatWeekRange()}
             </span>
             <button
+              type="button"
               onClick={handleNextWeek}
               className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-all cursor-pointer"
               title="Tuần sau"
@@ -335,6 +472,7 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
             </button>
           </div>
           <button
+            type="button"
             onClick={handleCurrentWeek}
             className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-all cursor-pointer"
           >
@@ -342,27 +480,28 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
           </button>
         </div>
 
-        {/* View Mode Toggle & Filter */}
+        {/* Chế độ xem & Bộ lọc */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Switch Grid / Today Detail */}
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+          <div className="flex items-center bg-slate-100/90 dark:bg-slate-800 p-1 rounded-xl">
             <button
-              onClick={() => setViewMode('grid')}
-              className={`flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                viewMode === 'grid'
-                  ? 'bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+              type="button"
+              onClick={() => setViewMode('matrix')}
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                viewMode === 'matrix'
+                  ? 'bg-teal-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
               }`}
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Bảng tuần (7 ngày)</span>
+              <Table2 className="w-3.5 h-3.5" />
+              <span>Bảng tuần</span>
             </button>
             <button
+              type="button"
               onClick={() => setViewMode('today')}
-              className={`flex items-center gap-1 px-3 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 viewMode === 'today'
                   ? 'bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'
               }`}
             >
               <CheckSquare className="w-3.5 h-3.5" />
@@ -370,55 +509,52 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
             </button>
           </div>
 
-          {/* Filter Categories */}
-          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
-            <button
-              onClick={() => setFilterCategory('all')}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'all'
-                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                  : 'text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              Tất cả
-            </button>
-            <button
-              onClick={() => setFilterCategory('diet')}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'diet'
-                  ? 'bg-orange-100 text-orange-700 dark:bg-orange-950/60 dark:text-orange-300 shadow-xs'
-                  : 'text-slate-500'
-              }`}
-            >
-              Ăn uống
-            </button>
-            <button
-              onClick={() => setFilterCategory('workout')}
-              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
-                filterCategory === 'workout'
-                  ? 'bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300 shadow-xs'
-                  : 'text-slate-500'
-              }`}
-            >
-              Tập luyện
-            </button>
+          <div className="flex items-center gap-1 bg-slate-100/90 dark:bg-slate-800 p-1 rounded-xl">
+            {[
+              { id: 'all', label: 'Tất cả' },
+              { id: 'diet', label: 'Ăn uống' },
+              { id: 'workout', label: 'Tập luyện' },
+              { id: 'lifestyle', label: 'Sinh hoạt' },
+            ].map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setFilterCategory(cat.id)}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  filterCategory === cat.id
+                    ? 'bg-white dark:bg-slate-700 text-teal-700 dark:text-teal-300 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Action Buttons: Sync AI & Add Task */}
-        <div className="flex items-center gap-2">
+        {/* Nút đồng bộ AI, Đánh giá thói quen & Thêm mục */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
+            onClick={() => setShowLifestyleModal(true)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800 rounded-xl text-xs font-bold transition-all cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>AI Đánh giá thói quen</span>
+          </button>
+          <button
+            type="button"
             onClick={() => handleSyncAi()}
             disabled={syncing}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50"
-            title="Đồng bộ lộ trình ngắn gọn chuẩn y khoa từ phân tích AI"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
           >
-            <Sparkles className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
             <span>{syncing ? 'Đang đồng bộ...' : 'Đồng bộ từ AI'}</span>
           </button>
           <button
+            type="button"
             onClick={() => setShowAddModal(true)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-semibold transition-all cursor-pointer"
+            className="inline-flex items-center gap-1 px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Thêm mục</span>
@@ -426,397 +562,410 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
         </div>
       </div>
 
-      {/* Loading State */}
+      {/* ─── MAIN HABIT CONTENT ─── */}
       {loading ? (
-        <div className="py-20 flex flex-col items-center justify-center text-slate-400">
-          <RefreshCw className="w-8 h-8 animate-spin text-teal-600 mb-2" />
-          <p className="text-sm font-medium">Đang tải kế hoạch tuần...</p>
+        <div className="py-16 flex flex-col items-center justify-center text-slate-400 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/70 dark:border-slate-800 card-clinical">
+          <RefreshCw className="w-7 h-7 animate-spin text-teal-600 mb-2" />
+          <p className="text-xs font-medium">Đang tải ma trận thói quen...</p>
         </div>
       ) : filteredItems.length === 0 ? (
-        /* Empty State */
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-10 text-center max-w-lg mx-auto shadow-sm">
-          <div className="w-14 h-14 mx-auto mb-3 bg-teal-50 dark:bg-teal-950/50 rounded-2xl flex items-center justify-center text-teal-600 dark:text-teal-400">
-            <Sparkles className="w-7 h-7" />
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl p-10 text-center max-w-lg mx-auto card-clinical">
+          <div className="w-12 h-12 mx-auto mb-3 bg-teal-50 dark:bg-teal-950/50 rounded-2xl flex items-center justify-center text-teal-600 dark:text-teal-400">
+            <Sparkles className="w-6 h-6" />
           </div>
           <h3 className="text-base font-bold text-slate-900 dark:text-white mb-1">
-            Chưa có mục thói quen cho tuần này
+            Chưa có thói quen nào trong tuần này
           </h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
-            Nhấn <strong>"Đồng bộ từ AI"</strong> để tự động chuyển quy trình ăn uống & tập luyện ngắn gọn, khoa học vào bảng theo dõi.
+            Nhấn <strong>"Đồng bộ từ AI"</strong> ở trang Tổng quan để tự động chia lịch ăn uống & tập luyện theo ngày, hoặc tự thêm mục thói quen mới.
           </p>
-          <div className="flex items-center justify-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <button
-              onClick={() => handleSyncAi()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer"
+              type="button"
+              onClick={() => setShowLifestyleModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-xs cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Đồng bộ từ phân tích AI</span>
+              <span>AI Đánh giá thói quen</span>
             </button>
             <button
+              type="button"
+              onClick={() => handleSyncAi()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800 rounded-xl text-xs font-bold cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Đồng bộ từ AI</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setShowAddModal(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold transition-all cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Tự thêm mục</span>
             </button>
           </div>
         </div>
-      ) : viewMode === 'today' ? (
-        /* TODAY FOCUS VIEW: To, rõ, dễ đọc, không bị chèn ép */
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-3">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                  Hôm nay • {new Date(todayStr).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}
-                </span>
-              </div>
-              <h3 className="text-lg font-black text-slate-900 dark:text-white mt-1">
-                Nhiệm vụ rèn luyện trong ngày
-              </h3>
-            </div>
-            {(() => {
-              const { completed, total, percentage } = getDayCompletion(todayStr);
-              return (
-                <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800 px-4 py-2 rounded-xl">
-                  <div className="text-right">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      {completed}/{total} hoàn thành
-                    </div>
-                    <div className="text-[11px] text-emerald-600 font-semibold">{percentage}% mục tiêu</div>
-                  </div>
-                  <div className="w-10 h-10 rounded-full border-2 border-emerald-500 flex items-center justify-center font-black text-xs text-emerald-600">
-                    {percentage}%
-                  </div>
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* Today Tasks by Category */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Ăn uống (Diet) */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-sm font-bold text-orange-700 dark:text-orange-400">
-                <Utensils className="w-4 h-4" />
-                <span>🥗 Chế độ dinh dưỡng & Ăn uống</span>
-              </div>
-              <div className="space-y-2.5">
-                {filteredItems
-                  .filter((i) => i.category === 'diet')
-                  .map((item) => {
-                    const { completedIds } = getDayCompletion(todayStr);
-                    const done = completedIds.includes(item.id);
+      ) : viewMode === 'matrix' ? (
+        /* ─── HABIT MATRIX VIEW (MOCKUP 2 DEFAULT) ─── */
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl card-clinical overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[760px] border-collapse">
+              <thead>
+                <tr className="border-b border-slate-100 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40">
+                  <th className="text-left py-3.5 px-5 text-xs font-bold text-slate-700 dark:text-slate-200 w-[36%]">
+                    Thói quen
+                  </th>
+                  {weekData.weekDates.map((dateStr, idx) => {
+                    const isToday = dateStr === todayStr;
+                    const dayNum = dateStr.split('-')[2];
+                    const colMeta = DAY_COLUMNS[idx];
                     return (
-                      <div
-                        key={item.id}
-                        onClick={() => handleToggle(todayStr, item.id, done)}
-                        className={`p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 select-none ${
-                          done
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800'
-                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-teal-400'
+                      <th
+                        key={dateStr}
+                        className={`py-3 px-2 text-center text-xs font-bold ${
+                          isToday
+                            ? 'bg-teal-50/80 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300'
+                            : 'text-slate-600 dark:text-slate-300'
                         }`}
                       >
-                        <div className="flex items-start gap-3">
-                          <div className="shrink-0 mt-0.5">
-                            {done ? (
-                              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                            ) : (
-                              <Circle className="w-5 h-5 text-slate-300 hover:text-teal-500" />
-                            )}
-                          </div>
-                          <div>
-                            <h5
-                              className={`text-sm font-bold leading-snug ${
-                                done ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-white'
-                              }`}
-                            >
-                              {item.title}
-                            </h5>
+                        {isToday ? (
+                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-teal-600 text-white text-[11px] font-bold shadow-2xs">
+                            Hôm nay
+                          </span>
+                        ) : (
+                          <span>
+                            {colMeta?.short} ({dayNum})
+                          </span>
+                        )}
+                      </th>
+                    );
+                  })}
+                  <th className="py-3.5 px-4 text-center text-xs font-bold text-slate-700 dark:text-slate-200 w-24">
+                    Chuỗi tuần
+                  </th>
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredItems.map((item) => {
+                  const categoryLabel =
+                    item.category === 'diet'
+                      ? 'Ăn uống'
+                      : item.category === 'lifestyle'
+                      ? 'Sinh hoạt'
+                      : 'Tập luyện';
+                  const categoryBadgeCls =
+                    item.category === 'diet'
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : item.category === 'lifestyle'
+                      ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                      : 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300';
+                  const scheduleLabel = formatTargetDaysLabel(item.targetDays);
+
+                  let scheduledCount = 0;
+                  let doneCount = 0;
+                  weekData.weekDates.forEach((d) => {
+                    if (isItemScheduledForDate(item, d)) {
+                      scheduledCount += 1;
+                      const log = weekData.logs.find((l) => l.date === d);
+                      if (log?.completedItemIds?.includes(item.id)) doneCount += 1;
+                    }
+                  });
+                  const rowComplete = scheduledCount > 0 && doneCount === scheduledCount;
+
+                  return (
+                    <tr
+                      key={item.id}
+                      className="group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                    >
+                      {/* Cột trái: Tên thói quen + nhãn */}
+                      <td className="py-3.5 px-5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className="text-xs sm:text-[13px] font-bold text-slate-800 dark:text-slate-100"
+                                title={item.detail || item.title}
+                              >
+                                {item.title}
+                              </span>
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${categoryBadgeCls}`}
+                              >
+                                {categoryLabel}
+                                {scheduleLabel ? ` • ${scheduleLabel}` : ''}
+                              </span>
+                            </div>
                             {item.detail && (
-                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                              <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5 line-clamp-1">
                                 {item.detail}
                               </p>
                             )}
                           </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-              </div>
-            </div>
 
-            {/* Tập luyện (Workout) */}
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-sm font-bold text-teal-700 dark:text-teal-400">
-                <Dumbbell className="w-4 h-4" />
-                <span>🏃 Kế hoạch vận động & Tập luyện</span>
-              </div>
-              <div className="space-y-2.5">
-                {filteredItems
-                  .filter((i) => i.category === 'workout')
-                  .map((item) => {
-                    const { completedIds } = getDayCompletion(todayStr);
-                    const done = completedIds.includes(item.id);
-                    return (
-                      <div
-                        key={item.id}
-                        onClick={() => handleToggle(todayStr, item.id, done)}
-                        className={`p-4 rounded-xl border text-left cursor-pointer transition-all duration-150 select-none ${
-                          done
-                            ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-300 dark:border-emerald-800'
-                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:border-teal-400'
-                        }`}
-                      >
-                        <div className="flex items-start gap-3">
-                          <div className="shrink-0 mt-0.5">
-                            {done ? (
-                              <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                            ) : (
-                              <Circle className="w-5 h-5 text-slate-300 hover:text-teal-500" />
-                            )}
-                          </div>
-                          <div>
-                            <h5
-                              className={`text-sm font-bold leading-snug ${
-                                done ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-900 dark:text-white'
-                              }`}
-                            >
-                              {item.title}
-                            </h5>
-                            {item.detail && (
-                              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                                {item.detail}
-                              </p>
-                            )}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteItem(item.id)}
+                            className="opacity-0 group-hover:opacity-100 p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all cursor-pointer shrink-0"
+                            title="Xóa mục này"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                      </div>
-                    );
-                  })}
-              </div>
-            </div>
+                      </td>
+
+                      {/* 7 Cột ngày T2 -> CN */}
+                      {weekData.weekDates.map((dateStr) => {
+                        const isToday = dateStr === todayStr;
+                        const scheduled = isItemScheduledForDate(item, dateStr);
+                        const log = weekData.logs.find((l) => l.date === dateStr);
+                        const done = Boolean(log?.completedItemIds?.includes(item.id));
+
+                        return (
+                          <td
+                            key={dateStr}
+                            className={`py-3 px-2 text-center ${
+                              isToday ? 'bg-teal-50/40 dark:bg-teal-950/20' : ''
+                            }`}
+                          >
+                            {!scheduled ? (
+                              <span className="text-slate-300 dark:text-slate-700 font-bold text-sm select-none">
+                                —
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleToggle(dateStr, item.id, done)}
+                                aria-label={`Tick ${item.title} ngày ${dateStr}`}
+                                className={`w-7 h-7 rounded-full inline-flex items-center justify-center transition-all cursor-pointer ${
+                                  done
+                                    ? 'bg-teal-600 text-white shadow-xs hover:bg-teal-700 scale-105'
+                                    : isToday
+                                    ? 'border-2 border-teal-400 bg-white dark:bg-slate-900 hover:bg-teal-50'
+                                    : 'border-2 border-slate-200 dark:border-slate-700 hover:border-teal-400 bg-white dark:bg-slate-900'
+                                }`}
+                              >
+                                {done && <Check className="w-4 h-4 stroke-[3]" />}
+                              </button>
+                            )}
+                          </td>
+                        );
+                      })}
+
+                      {/* Cột phải: Chuỗi tuần */}
+                      <td className="py-3 px-4 text-center">
+                        <span
+                          className={`inline-flex items-center justify-center min-w-[44px] px-2 py-0.5 rounded-full text-xs font-extrabold ${
+                            rowComplete
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                          }`}
+                        >
+                          {doneCount}/{scheduledCount}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       ) : (
-        /* WEEKLY GRID VIEW: 7 Cột ngắn gọn, rõ ràng */
-        <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
-          {weekData.weekDates.map((dateStr, idx) => {
-            const isToday = dateStr === todayStr;
-            const dayName = DAY_LABELS[idx] || `Ngày ${idx + 1}`;
-            const dateNum = dateStr.split('-')[2];
-            const { completed, total, percentage, completedIds } = getDayCompletion(dateStr);
-
-            return (
-              <div
-                key={dateStr}
-                className={`flex flex-col rounded-2xl border transition-all duration-200 overflow-hidden ${
-                  isToday
-                    ? 'bg-white dark:bg-slate-900 border-teal-500 ring-2 ring-teal-500/20 shadow-md'
-                    : 'bg-white dark:bg-slate-900 border-slate-200/90 dark:border-slate-800 shadow-2xs'
-                }`}
-              >
-                {/* Day Header */}
-                <div
-                  className={`p-3 border-b text-center ${
-                    isToday
-                      ? 'bg-teal-500 text-white border-teal-600'
-                      : 'bg-slate-50 dark:bg-slate-800/60 border-slate-100 dark:border-slate-800 text-slate-700 dark:text-slate-300'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className={`text-[11px] font-bold uppercase tracking-wider ${isToday ? 'text-teal-100' : 'text-slate-400'}`}>
-                      {dayName}
-                    </span>
-                    {isToday && (
-                      <span className="text-[9px] bg-white text-teal-700 font-extrabold px-1.5 py-0.2 rounded-full shadow-2xs">
-                        Hôm nay
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-xl font-black mt-0.5">
-                    {dateNum}
-                  </div>
-                  {/* Progress Mini-bar */}
-                  <div className="mt-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-medium opacity-90 mb-0.5">
-                      <span>{completed}/{total}</span>
-                      <span>{percentage}%</span>
-                    </div>
-                    <div className={`h-1.5 rounded-full overflow-hidden ${isToday ? 'bg-teal-700/40' : 'bg-slate-200 dark:bg-slate-700'}`}>
-                      <div
-                        className={`h-full rounded-full transition-all duration-300 ${
-                          percentage === 100
-                            ? 'bg-emerald-400'
-                            : isToday
-                            ? 'bg-white'
-                            : 'bg-teal-500'
-                        }`}
-                        style={{ width: `${percentage}%` }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Task Checklist Items - NGẮN GỌN, DỄ NHÌN */}
-                <div className="p-2 space-y-1.5 flex-1 flex flex-col justify-between">
-                  <div className="space-y-1.5">
-                    {filteredItems.map((item) => {
-                      const done = completedIds.includes(item.id);
-                      const isDiet = item.category === 'diet';
-
-                      return (
-                        <div
-                          key={item.id}
-                          onClick={() => handleToggle(dateStr, item.id, done)}
-                          className={`p-2 rounded-xl border text-left cursor-pointer transition-all duration-150 group select-none ${
-                            done
-                              ? 'bg-emerald-50/70 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/50 text-emerald-900 dark:text-emerald-300'
-                              : 'bg-slate-50/60 dark:bg-slate-800/40 border-slate-100 dark:border-slate-800 hover:border-teal-300 dark:hover:border-teal-700'
-                          }`}
-                        >
-                          <div className="flex items-start gap-1.5">
-                            <div className="shrink-0 mt-0.5">
-                              {done ? (
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                              ) : (
-                                <Circle className="w-4 h-4 text-slate-300 dark:text-slate-600 group-hover:text-teal-500" />
-                              )}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              {/* Tiêu đề ngắn gọn 3-6 từ */}
-                              <p
-                                className={`text-[11px] font-bold leading-tight ${
-                                  done
-                                    ? 'line-through text-slate-400 dark:text-slate-500'
-                                    : 'text-slate-800 dark:text-slate-200'
-                                }`}
-                              >
-                                {item.title}
-                              </p>
-
-                              {/* Chi tiết ngắn gọn hiển thị tinh gọn 1 dòng */}
-                              {item.detail && (
-                                <p
-                                  className={`text-[10px] mt-0.5 line-clamp-1 leading-tight ${
-                                    done ? 'text-slate-300 dark:text-slate-600' : 'text-slate-400 dark:text-slate-400'
-                                  }`}
-                                  title={item.detail}
-                                >
-                                  {item.detail}
-                                </p>
-                              )}
-
-                              <div className="flex items-center gap-1 mt-1">
-                                <span
-                                  className={`text-[9px] px-1.5 py-0.2 rounded font-semibold ${
-                                    isDiet
-                                      ? 'text-orange-700 bg-orange-100 dark:bg-orange-950/60 dark:text-orange-300'
-                                      : 'text-teal-700 bg-teal-100 dark:bg-teal-950/60 dark:text-teal-300'
-                                  }`}
-                                >
-                                  {isDiet ? 'Ăn uống' : 'Tập luyện'}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Plan Items Management List */}
-      {planItems.length > 0 && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-              <ListFilter className="w-4 h-4 text-teal-600" />
-              <span>Các mục thói quen đang theo dõi ({planItems.length})</span>
-            </h4>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => handleSyncAi()}
-                className="text-xs text-emerald-600 hover:text-emerald-700 font-bold flex items-center gap-1 cursor-pointer"
-                title="Làm mới lại toàn bộ lộ trình theo phân tích AI mới nhất"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>Đồng bộ lại từ AI</span>
-              </button>
-              <button
-                onClick={() => setShowAddModal(true)}
-                className="text-xs text-teal-600 hover:text-teal-700 font-semibold cursor-pointer"
-              >
-                + Thêm mục mới
-              </button>
+        /* ─── TODAY FOCUS VIEW ─── */
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl p-6 card-clinical space-y-5">
+          <div className="flex flex-wrap items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 gap-3">
+            <div>
+              <span className="text-[11px] font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-0.5 rounded-full uppercase">
+                Hôm nay • {new Date(todayStr).toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit' })}
+              </span>
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white mt-1.5">
+                Danh sách mục tiêu cần thực hiện
+              </h3>
+            </div>
+            <div className="text-xs font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 px-3.5 py-2 rounded-xl">
+              {todayStats.completed}/{todayStats.total} hoàn thành ({todayStats.percentage}%)
             </div>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-            {planItems.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 text-xs"
-              >
-                <div className="flex items-start gap-2.5 min-w-0 pr-2">
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {todayStats.scheduledItems.map((item) => {
+              const done = todayStats.completedIds.includes(item.id);
+              const categoryLabel =
+                item.category === 'diet'
+                  ? 'Ăn uống'
+                  : item.category === 'lifestyle'
+                  ? 'Sinh hoạt'
+                  : 'Tập luyện';
+              const categoryBadgeCls =
+                item.category === 'diet'
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                  : item.category === 'lifestyle'
+                  ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                  : 'bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300';
+              return (
+                <div
+                  key={item.id}
+                  onClick={() => handleToggle(todayStr, item.id, done)}
+                  className={`p-4 rounded-2xl border cursor-pointer transition-all flex items-start gap-3 ${
+                    done
+                      ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800'
+                      : 'bg-slate-50/50 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700 hover:border-teal-400'
+                  }`}
+                >
                   <div className="mt-0.5 shrink-0">
-                    {item.category === 'diet' ? (
-                      <Utensils className="w-4 h-4 text-orange-500" />
+                    {done ? (
+                      <CheckCircle2 className="w-5 h-5 text-teal-600" />
                     ) : (
-                      <Dumbbell className="w-4 h-4 text-teal-500" />
+                      <Circle className="w-5 h-5 text-slate-300" />
                     )}
                   </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-slate-900 dark:text-white truncate">
-                      {item.title}
-                    </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h5 className={`text-sm font-bold ${done ? 'line-through text-slate-400' : 'text-slate-900 dark:text-white'}`}>
+                        {item.title}
+                      </h5>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${categoryBadgeCls}`}>
+                        {categoryLabel}
+                      </span>
+                    </div>
                     {item.detail && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                        {item.detail}
-                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{item.detail}</p>
                     )}
                   </div>
                 </div>
-                <button
-                  onClick={() => handleDeleteItem(item.id)}
-                  className="text-slate-400 hover:text-rose-500 p-1.5 transition-colors shrink-0 cursor-pointer"
-                  title="Xóa mục này"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Modal thêm mục mới */}
+      {/* ─── BOTTOM 2-COLUMN INSIGHTS ROW (MOCKUP 2) ─── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Trái: Đối chiếu Thói quen & Sức khỏe */}
+        <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl p-5 card-clinical flex items-center justify-between gap-4">
+          <div className="min-w-0 flex-1 space-y-2">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>Đối chiếu Thói quen & Sức khỏe</span>
+            </h4>
+            <div className="p-3 rounded-xl bg-teal-50/60 dark:bg-teal-950/30 border border-teal-100 dark:border-teal-900/50 text-xs">
+              <p className="text-slate-600 dark:text-slate-300 font-medium">
+                {weekPercentage >= 80
+                  ? `Duy trì xuất sắc (${weekPercentage}% mục tiêu)`
+                  : `Đang đạt ${weekPercentage}% mục tiêu tuần này`}
+              </p>
+              <p className="text-slate-900 dark:text-white font-bold mt-1 flex items-center gap-1.5">
+                <Activity className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                <span className="truncate">{healthCorrelation.valueLabel}</span>
+              </p>
+            </div>
+          </div>
+
+          <div className="w-28 sm:w-36 h-20 shrink-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={healthCorrelation.waveData} margin={{ top: 4, right: 4, left: 4, bottom: 0 }}>
+                <defs>
+                  <linearGradient id="habitHealthGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0d9488" stopOpacity={0.25} />
+                    <stop offset="100%" stopColor="#0d9488" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <Area
+                  type="monotone"
+                  dataKey="val"
+                  stroke="#0d9488"
+                  strokeWidth={2.5}
+                  fill="url(#habitHealthGrad)"
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Phải: Thi đua cùng Gia đình */}
+        <div className="lg:col-span-6 bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 rounded-2xl p-5 card-clinical">
+          <div className="flex items-center justify-between mb-3">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+              <Users className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+              <span>Thi đua cùng Gia đình</span>
+            </h4>
+            {familyProgress.familyName && (
+              <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/50 px-2.5 py-0.5 rounded-full">
+                {familyProgress.familyName}
+              </span>
+            )}
+          </div>
+
+          {familyProgress.members.length === 0 ? (
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-3 text-xs">
+                <span className="font-bold text-slate-800 dark:text-slate-200 w-28 truncate">
+                  Bạn • {weekPercentage}% {weekData.streak.currentStreak > 0 ? '🔥' : ''}
+                </span>
+                <div className="flex-1 h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-teal-600 rounded-full transition-all duration-500"
+                    style={{ width: `${weekPercentage}%` }}
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Tham gia nhóm Gia đình để cùng theo dõi tiến độ thói quen với người thân.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {familyProgress.members.slice(0, 4).map((m) => (
+                <div key={m.userId} className="flex items-center gap-3 text-xs">
+                  <div className="w-32 sm:w-36 shrink-0 flex items-center gap-1 truncate">
+                    <span className={`font-bold truncate ${m.isSelf ? 'text-teal-700 dark:text-teal-300' : 'text-slate-700 dark:text-slate-200'}`}>
+                      {m.name}
+                    </span>
+                    <span className="text-slate-400">•</span>
+                    <span className="font-extrabold text-slate-800 dark:text-slate-100">{m.percentage}%</span>
+                    {m.currentStreak > 0 && <span>🔥</span>}
+                  </div>
+                  <div className="flex-1 h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        m.isSelf ? 'bg-teal-600' : 'bg-emerald-400'
+                      }`}
+                      style={{ width: `${m.percentage}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* ─── MODAL THÊM MỤC MỚI (Hỗ trợ chọn lịch ngày trong tuần) ─── */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-6 w-full max-w-md shadow-xl animate-in zoom-in-95">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-4">
-              Thêm mục thói quen vào kế hoạch tuần
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 w-full max-w-md shadow-2xl">
+            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
+              Thêm thói quen vào ma trận tuần
             </h3>
             <form onSubmit={handleAddItem} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                   Nhóm thói quen
                 </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => setNewItem({ ...newItem, category: 'diet' })}
                     className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                       newItem.category === 'diet'
-                        ? 'bg-orange-50 dark:bg-orange-950/60 border-orange-300 text-orange-700 dark:text-orange-300'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-700 dark:text-emerald-300'
                         : 'border-slate-200 dark:border-slate-700 text-slate-600'
                     }`}
                   >
-                    <Utensils className="w-4 h-4 text-orange-500" />
+                    <Utensils className="w-4 h-4" />
                     <span>Ăn uống</span>
                   </button>
                   <button
@@ -824,24 +973,36 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
                     onClick={() => setNewItem({ ...newItem, category: 'workout' })}
                     className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                       newItem.category === 'workout'
-                        ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-300 text-teal-700 dark:text-teal-300'
+                        ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-400 text-teal-700 dark:text-teal-300'
                         : 'border-slate-200 dark:border-slate-700 text-slate-600'
                     }`}
                   >
-                    <Dumbbell className="w-4 h-4 text-teal-500" />
+                    <Dumbbell className="w-4 h-4" />
                     <span>Tập luyện</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewItem({ ...newItem, category: 'lifestyle' })}
+                    className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                      newItem.category === 'lifestyle'
+                        ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-400 text-sky-700 dark:text-sky-300'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600'
+                    }`}
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>Sinh hoạt</span>
                   </button>
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Tên thói quen ngắn gọn (Tiêu đề)
+                  Tên thói quen ngắn gọn
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="Ví dụ: Ăn nhạt chuẩn DASH, Đi bộ nhanh 30 phút..."
+                  placeholder="Ví dụ: Ăn nhạt chuẩn DASH, Đi bộ 30 phút..."
                   value={newItem.title}
                   onChange={(e) => setNewItem({ ...newItem, title: e.target.value })}
                   className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
@@ -850,28 +1011,70 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Hướng dẫn chi tiết (Tùy chọn)
+                  Hướng dẫn ngắn (tùy chọn)
                 </label>
-                <textarea
-                  rows={2}
-                  placeholder="Ví dụ: Giảm muối dưới 5g/ngày, ăn nhiều rau quả giàu Kali..."
+                <input
+                  type="text"
+                  placeholder="Ví dụ: Giảm muối < 5g/ngày, uống 2L nước..."
                   value={newItem.detail}
                   onChange={(e) => setNewItem({ ...newItem, detail: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500 resize-none"
+                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
                 />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                  Lịch thực hiện trong tuần
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {SCHEDULE_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setNewItem({ ...newItem, targetDays: preset.days })}
+                      className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-7 gap-1.5">
+                  {DAY_COLUMNS.map((col) => {
+                    const active = newItem.targetDays.length === 0 || newItem.targetDays.includes(col.dow);
+                    return (
+                      <button
+                        key={col.dow}
+                        type="button"
+                        onClick={() => toggleDayInForm(col.dow)}
+                        className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-white dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+                        }`}
+                      >
+                        {col.short}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  {newItem.targetDays.length === 0
+                    ? 'Đang áp dụng cho tất cả các ngày trong tuần.'
+                    : `Áp dụng vào: ${formatTargetDaysLabel(newItem.targetDays)}`}
+                </p>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-all cursor-pointer"
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
+                  className="px-4 py-2 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white rounded-xl shadow-xs cursor-pointer"
                 >
                   Lưu mục mới
                 </button>
@@ -880,6 +1083,22 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
           </div>
         </div>
       )}
+
+      {/* Modal AI Đánh giá thói quen ăn uống, sinh hoạt & tập luyện */}
+      <LifestyleEvaluatorModal
+        isOpen={showLifestyleModal}
+        onClose={() => setShowLifestyleModal(false)}
+        weekStart={weekData.weekStart || currentDate}
+        existingItems={planItems}
+        onAppliedToBoard={(addedCount) => {
+          setActionMessage(
+            addedCount > 0
+              ? `Đã thêm ${addedCount} giải pháp cải thiện từ AI vào Bảng tuần.`
+              : 'Các giải pháp được chọn đã có sẵn trong Bảng tuần của bạn.'
+          );
+          fetchAllBoardData(currentDate);
+        }}
+      />
     </div>
   );
 }

@@ -1,21 +1,22 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  X, 
-  Activity, 
-  Heart, 
-  Droplet, 
-  Scale, 
-  Thermometer, 
-  Wind, 
-  Calendar, 
-  Clock, 
-  FileText, 
-  CheckCircle2, 
-  AlertCircle, 
+import React, { useState, useEffect, useMemo } from 'react';
+import {
+  X,
+  Activity,
+  Heart,
+  Droplet,
+  Scale,
+  Thermometer,
+  Wind,
+  Calendar,
+  FileText,
+  CheckCircle2,
+  AlertCircle,
   Loader2,
-  Sparkles
+  Sparkles,
+  Clock,
 } from 'lucide-react';
 import { healthRecordService } from '../services/api';
+import { evaluateMedicalThreshold } from '../utils/healthThresholds';
 
 const METRIC_CONFIGS = {
   BLOOD_PRESSURE: {
@@ -24,8 +25,10 @@ const METRIC_CONFIGS = {
     icon: Activity,
     color: 'text-rose-600',
     bgColor: 'bg-rose-50',
-    borderColor: 'border-rose-200',
-    description: 'Bao gồm huyết áp tâm thu và tâm trương (ví dụ: 120/80 mmHg)',
+    tip: 'Ngồi nghỉ yên tĩnh 5 phút, giữ tay ngang tầm tim trước khi đo để kết quả chính xác nhất.',
+    healthyHint: 'Ngưỡng đẹp: < 120/80 mmHg',
+    sysHint: 'Ngưỡng đẹp: < 120',
+    diaHint: 'Ngưỡng đẹp: < 80',
   },
   HEART_RATE: {
     label: 'Nhịp tim',
@@ -33,8 +36,8 @@ const METRIC_CONFIGS = {
     icon: Heart,
     color: 'text-red-500',
     bgColor: 'bg-red-50',
-    borderColor: 'border-red-200',
-    description: 'Nhịp đập mỗi phút khi nghỉ ngơi (30 - 220 bpm)',
+    tip: 'Đo khi cơ thể đang nghỉ ngơi hoàn toàn, tránh dùng cà phê trước đó 30 phút.',
+    healthyHint: 'Người trưởng thành nghỉ ngơi: 60 – 100 bpm',
   },
   BLOOD_SUGAR: {
     label: 'Đường huyết',
@@ -42,8 +45,8 @@ const METRIC_CONFIGS = {
     icon: Droplet,
     color: 'text-amber-600',
     bgColor: 'bg-amber-50',
-    borderColor: 'border-amber-200',
-    description: 'Nồng độ đường trong máu (20 - 600 mg/dL)',
+    tip: 'Nên ghi chú rõ lúc đo là trước ăn hay sau ăn 2 tiếng để tiện theo dõi xu hướng.',
+    healthyHint: 'Đói: 70 – 99 mg/dL • Sau ăn 2h: < 140 mg/dL',
   },
   WEIGHT: {
     label: 'Cân nặng',
@@ -51,8 +54,8 @@ const METRIC_CONFIGS = {
     icon: Scale,
     color: 'text-teal-600',
     bgColor: 'bg-teal-50',
-    borderColor: 'border-teal-200',
-    description: 'Trọng lượng cơ thể (10 - 300 kg), tự động tính chỉ số BMI',
+    tip: 'Nên cân vào một khung giờ cố định (lý tưởng nhất là buổi sáng sau khi thức dậy).',
+    healthyHint: 'Tự động tính BMI theo chiều cao hồ sơ của bạn',
   },
   TEMPERATURE: {
     label: 'Thân nhiệt',
@@ -60,8 +63,8 @@ const METRIC_CONFIGS = {
     icon: Thermometer,
     color: 'text-orange-500',
     bgColor: 'bg-orange-50',
-    borderColor: 'border-orange-200',
-    description: 'Nhiệt độ cơ thể (34 - 43 °C)',
+    tip: 'Nhiệt độ cơ thể bình thường dao động quanh mức 36.1°C – 37.2°C.',
+    healthyHint: 'Ngưỡng bình thường: 36.1 – 37.2 °C',
   },
   SPO2: {
     label: 'SpO2',
@@ -69,13 +72,31 @@ const METRIC_CONFIGS = {
     icon: Wind,
     color: 'text-sky-600',
     bgColor: 'bg-sky-50',
-    borderColor: 'border-sky-200',
-    description: 'Nồng độ bão hòa oxy trong máu (50 - 100 %)',
+    tip: 'Giữ ngón tay ấm, không sơn móng và giữ yên bàn tay trong lúc máy đọc SpO2.',
+    healthyHint: 'Mức khỏe mạnh: 95% – 100%',
   },
 };
 
+const CONDITION_TAGS = [
+  'Sáng ngủ dậy',
+  'Sau nghỉ ngơi',
+  'Trước ăn',
+  'Sau ăn 2h',
+  'Sau vận động',
+  'Hơi căng thẳng',
+];
+
+const formatRecordValueShort = (type, record) => {
+  if (!record) return 'Chưa có';
+  if (type === 'BLOOD_PRESSURE') {
+    return `${record.systolic}/${record.diastolic}`;
+  }
+  const unit = METRIC_CONFIGS[type]?.unit || '';
+  return `${record.value} ${unit}`.trim();
+};
+
 /**
- * Modal ghi nhật ký và chỉnh sửa chỉ số sức khỏe (SCRUM-24)
+ * Modal ghi nhật ký và chỉnh sửa chỉ số sức khỏe (Split Studio 2 Cột — Clinical Teal)
  */
 export default function HealthRecordModal({
   isOpen,
@@ -91,48 +112,72 @@ export default function HealthRecordModal({
   const [diastolic, setDiastolic] = useState('');
   const [value, setValue] = useState('');
   const [recordedAt, setRecordedAt] = useState('');
+  const [selectedConditions, setSelectedConditions] = useState([]);
   const [note, setNote] = useState('');
 
+  const [recentRecords, setRecentRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
   const [previewBmi, setPreviewBmi] = useState(null);
 
-  // Khởi tạo dữ liệu form khi mở modal
+  // Khởi tạo dữ liệu form và tải bản ghi gần nhất khi mở modal
   useEffect(() => {
-    if (isOpen) {
-      setErrors({});
-      if (recordToEdit) {
-        setType(recordToEdit.type);
-        if (recordToEdit.type === 'BLOOD_PRESSURE') {
-          setSystolic(recordToEdit.systolic ?? '');
-          setDiastolic(recordToEdit.diastolic ?? '');
-          setValue('');
-        } else {
-          setValue(recordToEdit.value ?? '');
-          setSystolic('');
-          setDiastolic('');
-        }
-        // Định dạng datetime-local (YYYY-MM-DDTHH:mm)
-        const dateObj = recordToEdit.recordedAt ? new Date(recordToEdit.recordedAt) : new Date();
-        const localIso = new Date(dateObj.getTime() - dateObj.getTimezoneOffset() * 60000)
-          .toISOString()
-          .slice(0, 16);
-        setRecordedAt(localIso);
-        setNote(recordToEdit.note || '');
+    if (!isOpen) return;
+
+    setErrors({});
+    setSelectedConditions([]);
+
+    if (recordToEdit) {
+      setType(recordToEdit.type);
+      if (recordToEdit.type === 'BLOOD_PRESSURE') {
+        setSystolic(recordToEdit.systolic ?? '');
+        setDiastolic(recordToEdit.diastolic ?? '');
+        setValue('');
       } else {
-        setType(initialType || 'BLOOD_PRESSURE');
+        setValue(recordToEdit.value ?? '');
         setSystolic('');
         setDiastolic('');
-        setValue('');
-        const now = new Date();
-        const localIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
-          .toISOString()
-          .slice(0, 16);
-        setRecordedAt(localIso);
-        setNote('');
       }
+      const dateObj = recordToEdit.recordedAt ? new Date(recordToEdit.recordedAt) : new Date();
+      const localIso = new Date(dateObj.getTime() - dateObj.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+      setRecordedAt(localIso);
+      setNote(recordToEdit.note || '');
+    } else {
+      setType(initialType || 'BLOOD_PRESSURE');
+      setSystolic('');
+      setDiastolic('');
+      setValue('');
+      const now = new Date();
+      const localIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000)
+        .toISOString()
+        .slice(0, 16);
+      setRecordedAt(localIso);
+      setNote('');
     }
-  }, [isOpen, recordToEdit, initialType]);
+
+    let mounted = true;
+    const params = { days: 30 };
+    if (targetMember?._id || targetMember?.id) {
+      params.targetUserId = targetMember._id || targetMember.id;
+    }
+
+    healthRecordService
+      .getAll(params)
+      .then((res) => {
+        if (!mounted) return;
+        const list = res?.data || res?.records || (Array.isArray(res) ? res : []);
+        setRecentRecords(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {
+        if (mounted) setRecentRecords([]);
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [isOpen, recordToEdit, initialType, targetMember]);
 
   // Tự động tính BMI xem trước khi người dùng nhập cân nặng
   useEffect(() => {
@@ -141,8 +186,7 @@ export default function HealthRecordModal({
       const w = parseFloat(value);
       const hMeters = parseFloat(effectiveHeight) / 100;
       if (w > 0 && hMeters > 0) {
-        const bmiVal = (w / (hMeters * hMeters)).toFixed(1);
-        setPreviewBmi(bmiVal);
+        setPreviewBmi((w / (hMeters * hMeters)).toFixed(1));
       } else {
         setPreviewBmi(null);
       }
@@ -151,9 +195,63 @@ export default function HealthRecordModal({
     }
   }, [type, value, currentUserHeight, targetMember]);
 
+  // Bản ghi gần nhất & trung bình theo từng loại chỉ số
+  const statsByMetric = useMemo(() => {
+    const map = {};
+    const sorted = [...recentRecords].sort(
+      (a, b) => new Date(b.recordedAt || b.createdAt) - new Date(a.recordedAt || a.createdAt)
+    );
+
+    Object.keys(METRIC_CONFIGS).forEach((key) => {
+      const items = sorted.filter((r) => r.type === key);
+      const latest = items[0] || null;
+      let avgText = null;
+
+      if (items.length > 0) {
+        if (key === 'BLOOD_PRESSURE') {
+          const valid = items.filter((r) => r.systolic && r.diastolic);
+          if (valid.length > 0) {
+            const avgSys = Math.round(valid.reduce((s, r) => s + Number(r.systolic), 0) / valid.length);
+            const avgDia = Math.round(valid.reduce((s, r) => s + Number(r.diastolic), 0) / valid.length);
+            avgText = `${avgSys}/${avgDia} mmHg`;
+          }
+        } else {
+          const valid = items.filter((r) => r.value != null);
+          if (valid.length > 0) {
+            const avg = valid.reduce((s, r) => s + Number(r.value), 0) / valid.length;
+            const decimals = key === 'TEMPERATURE' || key === 'WEIGHT' ? 1 : 0;
+            avgText = `${avg.toFixed(decimals)} ${METRIC_CONFIGS[key].unit}`;
+          }
+        }
+      }
+
+      map[key] = { latest, avgText, count: items.length };
+    });
+
+    return map;
+  }, [recentRecords]);
+
+  // Đánh giá ngưỡng tức thì khi người dùng đang gõ
+  const liveEvaluation = useMemo(() => {
+    if (type === 'BLOOD_PRESSURE') {
+      const sys = parseFloat(systolic);
+      const dia = parseFloat(diastolic);
+      if (!systolic || !diastolic || isNaN(sys) || isNaN(dia)) return null;
+      return evaluateMedicalThreshold('BLOOD_PRESSURE', { systolic: sys, diastolic: dia });
+    }
+    const num = parseFloat(value);
+    if (!value || isNaN(num)) return null;
+    return evaluateMedicalThreshold(type, { value: num });
+  }, [type, systolic, diastolic, value]);
+
   if (!isOpen) return null;
 
-  // Client validation trước khi gửi
+  const toggleConditionTag = (tag) => {
+    setSelectedConditions((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
+    );
+  };
+
   const validateForm = () => {
     const errs = {};
 
@@ -162,19 +260,19 @@ export default function HealthRecordModal({
       const dia = parseFloat(diastolic);
 
       if (!systolic || isNaN(sys)) {
-        errs.systolic = 'Vui lòng nhập huyết áp tâm thu';
+        errs.systolic = 'Vui lòng nhập tâm thu';
       } else if (sys < 60 || sys > 260) {
-        errs.systolic = 'Tâm thu nên nằm trong khoảng 60 - 260 mmHg';
+        errs.systolic = 'Tâm thu hợp lệ từ 60 - 260 mmHg';
       }
 
       if (!diastolic || isNaN(dia)) {
-        errs.diastolic = 'Vui lòng nhập huyết áp tâm trương';
+        errs.diastolic = 'Vui lòng nhập tâm trương';
       } else if (dia < 40 || dia > 160) {
-        errs.diastolic = 'Tâm trương nên nằm trong khoảng 40 - 160 mmHg';
+        errs.diastolic = 'Tâm trương hợp lệ từ 40 - 160 mmHg';
       }
 
       if (!errs.systolic && !errs.diastolic && sys <= dia) {
-        errs.diastolic = 'Chỉ số tâm thu phải lớn hơn tâm trương';
+        errs.diastolic = 'Tâm thu phải lớn hơn tâm trương';
       }
     } else {
       const numVal = parseFloat(value);
@@ -195,14 +293,12 @@ export default function HealthRecordModal({
       }
     }
 
-    if (recordedAt) {
-      const chosen = new Date(recordedAt);
-      if (chosen > new Date()) {
-        errs.recordedAt = 'Thời gian đo không thể ở tương lai';
-      }
+    if (recordedAt && new Date(recordedAt) > new Date()) {
+      errs.recordedAt = 'Thời gian đo không thể ở tương lai';
     }
 
-    if (note && note.length > 500) {
+    const composedNote = [...selectedConditions, note.trim()].filter(Boolean).join(' • ');
+    if (composedNote.length > 500) {
       errs.note = 'Ghi chú tối đa 500 ký tự';
     }
 
@@ -218,10 +314,11 @@ export default function HealthRecordModal({
     setErrors({});
 
     try {
+      const composedNote = [...selectedConditions, note.trim()].filter(Boolean).join(' • ');
       const payload = {
         type,
         recordedAt: recordedAt ? new Date(recordedAt).toISOString() : new Date().toISOString(),
-        note: note.trim(),
+        note: composedNote,
         ...(targetMember && !recordToEdit ? { targetUserId: targetMember._id || targetMember.id } : {}),
       };
 
@@ -251,7 +348,9 @@ export default function HealthRecordModal({
         setErrors(apiErrors);
       } else {
         setErrors({
-          global: err.response?.data?.message || 'Không thể lưu chỉ số sức khỏe. Vui lòng thử lại.',
+          global: !err.response
+            ? 'Không thể kết nối tới máy chủ Backend. Vui lòng kiểm tra server đã chạy chưa hoặc tải lại trang (F5).'
+            : err.response?.data?.message || 'Không thể lưu chỉ số sức khỏe. Vui lòng thử lại.',
         });
       }
     } finally {
@@ -261,243 +360,349 @@ export default function HealthRecordModal({
 
   const currentConfig = METRIC_CONFIGS[type] || METRIC_CONFIGS.BLOOD_PRESSURE;
   const MetricIcon = currentConfig.icon;
+  const currentStat = statsByMetric[type] || { latest: null, avgText: null };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-200">
-      <div 
-        className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 overflow-hidden transform transition-all"
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden grid grid-cols-1 md:grid-cols-12 max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-slate-50/60">
-          <div className="flex items-center gap-3">
-            <div className={`w-10 h-10 rounded-2xl ${currentConfig.bgColor} ${currentConfig.color} flex items-center justify-center shadow-xs`}>
-              <MetricIcon className="w-5 h-5" />
+        {/* ─── CỘT TRÁI: CHỌN CHỈ SỐ ĐẦY ĐỦ + MẸO ĐO CHUẨN ─── */}
+        <aside className="md:col-span-4 bg-teal-50/75 dark:bg-teal-950/30 border-b md:border-b-0 md:border-r border-teal-100 dark:border-teal-900/50 p-4 flex flex-col justify-between gap-4 overflow-y-auto">
+          <div>
+            <div className="flex items-center justify-between px-1 mb-3">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-800 dark:text-teal-300">
+                Chỉ số sức khỏe
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                className="md:hidden w-7 h-7 rounded-full hover:bg-teal-100/80 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 cursor-pointer"
+                aria-label="Đóng"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div>
-              <h3 className="font-bold text-slate-900 text-lg leading-tight">
-                {recordToEdit ? 'Chỉnh sửa chỉ số sức khỏe' : 'Ghi nhận chỉ số sức khỏe'}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {recordToEdit
-                  ? 'Cập nhật lại kết quả đo'
-                  : targetMember
-                  ? `Đang ghi hộ cho: ${targetMember.fullName || targetMember.name}`
-                  : 'Lưu lại kết quả kiểm tra thể trạng của bạn'}
-              </p>
+
+            <div className="grid grid-cols-2 md:grid-cols-1 gap-1.5">
+              {Object.entries(METRIC_CONFIGS).map(([key, item]) => {
+                const Icon = item.icon;
+                const isSelected = type === key;
+                const disabledSwitch = Boolean(recordToEdit && !isSelected);
+                const latestRec = statsByMetric[key]?.latest;
+
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={disabledSwitch}
+                    onClick={() => {
+                      setType(key);
+                      setErrors({});
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-2xl text-left transition-all flex items-center justify-between gap-2 ${
+                      disabledSwitch ? 'opacity-45 cursor-not-allowed' : 'cursor-pointer'
+                    } ${
+                      isSelected
+                        ? 'bg-white dark:bg-slate-800 border border-teal-400 dark:border-teal-500 text-teal-900 dark:text-teal-100 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/60 border border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
+                          isSelected
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-white/90 dark:bg-slate-800 ' + item.color
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <span className="text-xs font-bold truncate">{item.label}</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-400 shrink-0 tabular-nums">
+                      {latestRec ? formatRecordValueShort(key, latestRec) : item.unit}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-slate-200/80 flex items-center justify-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
 
-        {/* Global Error Banner */}
-        {errors.global && (
-          <div className="mx-6 mt-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errors.global}</span>
+          {/* Mẹo đo chuẩn theo từng chỉ số */}
+          <div className="hidden md:block p-3.5 rounded-2xl bg-white/85 dark:bg-slate-900/80 border border-teal-100 dark:border-teal-900/60 space-y-1">
+            <span className="text-[11px] font-bold text-teal-700 dark:text-teal-300 flex items-center gap-1.5">
+              <Sparkles className="w-3.5 h-3.5" />
+              Gợi ý đo chuẩn
+            </span>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              {currentConfig.tip}
+            </p>
           </div>
-        )}
+        </aside>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          {/* Chọn loại chỉ số (nếu là tạo mới) */}
-          {!recordToEdit && (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-2">
-                Chọn loại chỉ số <span className="text-rose-500">*</span>
+        {/* ─── CỘT PHẢI: KHU VỰC NHẬP LIỆU & PHẢN HỒI TỨC THÌ ─── */}
+        <form onSubmit={handleSubmit} className="md:col-span-8 p-5 sm:p-6 flex flex-col justify-between gap-4 overflow-y-auto">
+          <div className="space-y-4">
+            {/* Top Bar */}
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`w-8 h-8 rounded-xl ${currentConfig.bgColor} ${currentConfig.color} inline-flex items-center justify-center md:hidden`}>
+                    <MetricIcon className="w-4 h-4" />
+                  </span>
+                  <h3 className="text-lg font-extrabold text-slate-900 dark:text-white leading-tight">
+                    {recordToEdit ? `Chỉnh sửa ${currentConfig.label}` : currentConfig.label}
+                  </h3>
+                  {liveEvaluation && (
+                    <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${liveEvaluation.bgClass}`}>
+                      {liveEvaluation.label}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                  {targetMember
+                    ? `Đang ghi hộ cho: ${targetMember.fullName || targetMember.name}`
+                    : currentStat.avgText
+                    ? `Trung bình gần đây: ${currentStat.avgText} (${currentStat.count} lần đo)`
+                    : 'Nhập số đo để kiểm tra ngưỡng đánh giá ngay'}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="hidden md:flex w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 items-center justify-center text-slate-400 hover:text-slate-600 transition-colors cursor-pointer shrink-0"
+                aria-label="Đóng"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Global Error Banner */}
+            {errors.global && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{errors.global}</span>
+              </div>
+            )}
+
+            {/* Big Split Bento Numeric Inputs */}
+            {type === 'BLOOD_PRESSURE' ? (
+              <div className="grid grid-cols-2 gap-3">
+                <div
+                  className={`p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border transition-all focus-within:bg-white dark:focus-within:bg-slate-800 ${
+                    errors.systolic
+                      ? 'border-rose-400'
+                      : 'border-slate-200 dark:border-slate-700 focus-within:border-teal-500'
+                  }`}
+                >
+                  <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+                    Tâm thu (mmHg) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={systolic}
+                    onChange={(e) => setSystolic(e.target.value)}
+                    placeholder="120"
+                    className="w-full bg-transparent text-3xl font-extrabold text-slate-900 dark:text-white mt-1 outline-none tabular-nums placeholder:text-slate-300 dark:placeholder:text-slate-600"
+                  />
+                  {errors.systolic ? (
+                    <p className="text-[11px] text-rose-600 mt-1">{errors.systolic}</p>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400">
+                      {currentConfig.sysHint}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  className={`p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border transition-all focus-within:bg-white dark:focus-within:bg-slate-800 ${
+                    errors.diastolic
+                      ? 'border-rose-400'
+                      : 'border-slate-200 dark:border-slate-700 focus-within:border-teal-500'
+                  }`}
+                >
+                  <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+                    Tâm trương (mmHg) <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    step="1"
+                    value={diastolic}
+                    onChange={(e) => setDiastolic(e.target.value)}
+                    placeholder="80"
+                    className="w-full bg-transparent text-3xl font-extrabold text-slate-900 dark:text-white mt-1 outline-none tabular-nums placeholder:text-slate-300 dark:placeholder:text-slate-600"
+                  />
+                  {errors.diastolic ? (
+                    <p className="text-[11px] text-rose-600 mt-1">{errors.diastolic}</p>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400">
+                      {currentConfig.diaHint}
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div
+                className={`p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border transition-all focus-within:bg-white dark:focus-within:bg-slate-800 ${
+                  errors.value
+                    ? 'border-rose-400'
+                    : 'border-slate-200 dark:border-slate-700 focus-within:border-teal-500'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    Giá trị đo ({currentConfig.unit}) <span className="text-rose-500">*</span>
+                  </label>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
+                    {currentConfig.unit}
+                  </span>
+                </div>
+                <input
+                  type="number"
+                  step={type === 'TEMPERATURE' || type === 'WEIGHT' ? '0.1' : '1'}
+                  value={value}
+                  onChange={(e) => setValue(e.target.value)}
+                  placeholder={
+                    type === 'HEART_RATE'
+                      ? '72'
+                      : type === 'BLOOD_SUGAR'
+                      ? '95'
+                      : type === 'WEIGHT'
+                      ? '65.0'
+                      : type === 'TEMPERATURE'
+                      ? '36.6'
+                      : '98'
+                  }
+                  className="w-full bg-transparent text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white mt-1 outline-none tabular-nums placeholder:text-slate-300 dark:placeholder:text-slate-600"
+                />
+                {errors.value ? (
+                  <p className="text-[11px] text-rose-600 mt-1">{errors.value}</p>
+                ) : (
+                  <p className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 mt-1">
+                    {currentConfig.healthyHint}
+                  </p>
+                )}
+
+                {previewBmi && (
+                  <div className="mt-2.5 p-2.5 rounded-xl bg-teal-50/85 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800 flex items-center justify-between text-xs text-teal-900 dark:text-teal-100">
+                    <span className="flex items-center gap-1.5 font-medium">
+                      <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      Chỉ số BMI ước tính:
+                    </span>
+                    <span className="font-extrabold text-teal-800 dark:text-teal-200">{previewBmi} kg/m²</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Trạng thái cơ thể lúc đo */}
+            <div className="space-y-2">
+              <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block">
+                Trạng thái cơ thể lúc đo
               </label>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                {Object.entries(METRIC_CONFIGS).map(([key, item]) => {
-                  const Icon = item.icon;
-                  const isSelected = type === key;
+              <div className="flex flex-wrap gap-1.5">
+                {CONDITION_TAGS.map((tag) => {
+                  const active = selectedConditions.includes(tag);
                   return (
                     <button
-                      key={key}
+                      key={tag}
                       type="button"
-                      onClick={() => {
-                        setType(key);
-                        setErrors({});
-                      }}
-                      className={`p-2.5 rounded-2xl border text-center transition-all cursor-pointer flex flex-col items-center gap-1.5 ${
-                        isSelected
-                          ? 'border-teal-500 bg-teal-50/80 text-teal-800 ring-2 ring-teal-500/20 shadow-xs'
-                          : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-600'
+                      onClick={() => toggleConditionTag(tag)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer border ${
+                        active
+                          ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-transparent hover:bg-slate-200 dark:hover:bg-slate-700'
                       }`}
                     >
-                      <Icon className={`w-5 h-5 ${isSelected ? 'text-teal-600' : item.color}`} />
-                      <span className="text-[11px] font-bold truncate max-w-full">{item.label}</span>
+                      {active ? `✓ ${tag}` : `+ ${tag}`}
                     </button>
                   );
                 })}
               </div>
             </div>
-          )}
 
-          {/* Ô nhập liệu theo từng loại chỉ số */}
-          {type === 'BLOOD_PRESSURE' ? (
-            <div className="space-y-3">
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider">
-                Chỉ số huyết áp (mmHg) <span className="text-rose-500">*</span>
-              </label>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      step="1"
-                      value={systolic}
-                      onChange={(e) => setSystolic(e.target.value)}
-                      placeholder="120"
-                      className={`w-full px-4 py-2.5 rounded-xl border text-sm font-semibold transition-all focus:outline-none focus:ring-2 ${
-                        errors.systolic
-                          ? 'border-rose-400 focus:ring-rose-200'
-                          : 'border-slate-300 focus:border-teal-500 focus:ring-teal-500/20'
-                      }`}
-                    />
-                    <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-medium">
-                      Tâm thu
-                    </span>
-                  </div>
-                  {errors.systolic && (
-                    <p className="text-[11px] text-rose-600 mt-1">{errors.systolic}</p>
-                  )}
+            {/* Thời gian đo + Ghi chú ngắn */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Thời gian đo</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="datetime-local"
+                    value={recordedAt}
+                    onChange={(e) => setRecordedAt(e.target.value)}
+                    className={`w-full px-3 py-2 rounded-xl border text-xs bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 ${
+                      errors.recordedAt
+                        ? 'border-rose-400 focus:ring-rose-200'
+                        : 'border-slate-200 dark:border-slate-700 focus:border-teal-500 focus:ring-teal-500/20'
+                    }`}
+                  />
                 </div>
-
-                <div>
-                  <div className="relative">
-                    <input
-                      type="number"
-                      step="1"
-                      value={diastolic}
-                      onChange={(e) => setDiastolic(e.target.value)}
-                      placeholder="80"
-                      className={`w-full px-4 py-2.5 rounded-xl border text-sm font-semibold transition-all focus:outline-none focus:ring-2 ${
-                        errors.diastolic
-                          ? 'border-rose-400 focus:ring-rose-200'
-                          : 'border-slate-300 focus:border-teal-500 focus:ring-teal-500/20'
-                      }`}
-                    />
-                    <span className="absolute right-3 top-2.5 text-xs text-slate-400 font-medium">
-                      Tâm trương
-                    </span>
-                  </div>
-                  {errors.diastolic && (
-                    <p className="text-[11px] text-rose-600 mt-1">{errors.diastolic}</p>
-                  )}
-                </div>
+                {errors.recordedAt && (
+                  <p className="text-[11px] text-rose-600 mt-1">{errors.recordedAt}</p>
+                )}
               </div>
-              <p className="text-xs text-slate-500">
-                Chuẩn tham chiếu người lớn bình thường: khoảng <strong>120/80 mmHg</strong>.
-              </p>
-            </div>
-          ) : (
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                Giá trị đo ({currentConfig.unit}) <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
+
+              <div>
+                <label className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Ghi chú thêm</span>
+                </label>
                 <input
-                  type="number"
-                  step={type === 'TEMPERATURE' ? '0.1' : type === 'WEIGHT' ? '0.1' : '1'}
-                  value={value}
-                  onChange={(e) => setValue(e.target.value)}
-                  placeholder="Ví dụ: 75"
-                  className={`w-full px-4 py-2.5 rounded-xl border text-sm font-semibold transition-all focus:outline-none focus:ring-2 ${
-                    errors.value
-                      ? 'border-rose-400 focus:ring-rose-200'
-                      : 'border-slate-300 focus:border-teal-500 focus:ring-teal-500/20'
-                  }`}
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Thêm ghi chú chi tiết (nếu cần)..."
+                  maxLength={500}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
                 />
-                <span className="absolute right-3.5 top-2.5 text-xs text-slate-400 font-bold">
-                  {currentConfig.unit}
-                </span>
+                {errors.note && <p className="text-[11px] text-rose-600 mt-1">{errors.note}</p>}
               </div>
-              {errors.value && <p className="text-[11px] text-rose-600 mt-1">{errors.value}</p>}
-              <p className="text-xs text-slate-500 mt-1">{currentConfig.description}</p>
-
-              {/* Xem trước chỉ số BMI khi nhập cân nặng */}
-              {previewBmi && (
-                <div className="mt-2.5 p-2.5 rounded-xl bg-teal-50/80 border border-teal-200/80 flex items-center justify-between text-xs text-teal-900">
-                  <span className="flex items-center gap-1.5 font-medium">
-                    <Sparkles className="w-3.5 h-3.5 text-teal-600" />
-                    Chỉ số BMI ước tính:
-                  </span>
-                  <span className="font-bold text-teal-800 text-sm">{previewBmi} kg/m²</span>
-                </div>
-              )}
             </div>
-          )}
-
-          {/* Thời gian đo */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              <span>Thời gian đo</span>
-            </label>
-            <input
-              type="datetime-local"
-              value={recordedAt}
-              onChange={(e) => setRecordedAt(e.target.value)}
-              className={`w-full px-4 py-2 rounded-xl border text-xs text-slate-700 focus:outline-none focus:ring-2 ${
-                errors.recordedAt
-                  ? 'border-rose-400 focus:ring-rose-200'
-                  : 'border-slate-300 focus:border-teal-500 focus:ring-teal-500/20'
-              }`}
-            />
-            {errors.recordedAt && (
-              <p className="text-[11px] text-rose-600 mt-1">{errors.recordedAt}</p>
-            )}
-          </div>
-
-          {/* Ghi chú */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-slate-400" />
-              <span>Ghi chú thêm (tùy chọn)</span>
-            </label>
-            <textarea
-              rows={2}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Ví dụ: Đo sau khi ăn sáng 2 tiếng, sau khi tập thể dục..."
-              maxLength={500}
-              className="w-full px-4 py-2 rounded-xl border border-slate-300 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 transition-all resize-none"
-            />
-            {errors.note && <p className="text-[11px] text-rose-600 mt-1">{errors.note}</p>}
           </div>
 
           {/* Actions */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
-            >
-              Hủy bỏ
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-md shadow-teal-600/20 flex items-center gap-2 cursor-pointer transition-all disabled:opacity-50"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Đang lưu...</span>
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>{recordToEdit ? 'Cập nhật chỉ số' : 'Lưu chỉ số'}</span>
-                </>
-              )}
-            </button>
+          <div className="flex items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
+            <span className="text-[11px] text-slate-400 hidden sm:inline-flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5" />
+              Lưu tức thì vào biểu đồ sức khỏe
+            </span>
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={loading}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-md shadow-teal-600/20 flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Đang lưu...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{recordToEdit ? 'Cập nhật chỉ số' : 'Lưu chỉ số'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </form>
       </div>

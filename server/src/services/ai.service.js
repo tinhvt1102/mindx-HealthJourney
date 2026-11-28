@@ -485,3 +485,326 @@ export const generateAiSummaryWithGemini = async (records, memberName = 'bạn')
   const result = await generateHealthSummary(records, { name: memberName }, true);
   return result.summary;
 };
+
+// ============================================================
+// AI Đánh giá Thói quen Ăn uống, Sinh hoạt & Luyện tập (Không cần đo chỉ số)
+// ============================================================
+
+const LIFESTYLE_RULES = [
+  {
+    keywords: ['bỏ bữa sáng', 'nhịn ăn sáng', 'không ăn sáng'],
+    penalty: 10,
+    issue: {
+      title: 'Hay bỏ bữa sáng',
+      reason: 'Dễ gây tụt năng lượng buổi sáng, rối loạn nhịp chuyển hóa và tăng xu hướng ăn bù quá mức vào bữa trưa/tối.',
+    },
+    solution: {
+      category: 'diet',
+      title: 'Ăn sáng nhẹ đủ đạm',
+      detail: 'Duy trì bữa sáng gọn trong 10 phút (trứng, yến mạch, sữa hạt hoặc bánh mì nguyên cám).',
+      targetDays: [],
+    },
+  },
+  {
+    keywords: ['trà sữa', 'nước ngọt', 'đồ ngọt', 'bánh kẹo', 'cà phê sữa'],
+    penalty: 12,
+    issue: {
+      title: 'Tiêu thụ nhiều đường nhanh',
+      reason: 'Đồ uống có đường và bánh ngọt dễ gây dao động đường huyết, tăng tích mỡ nội tạng và gây uể oải đầu giờ chiều.',
+    },
+    solution: {
+      category: 'diet',
+      title: 'Giảm đồ ngọt dưới 25g/ngày',
+      detail: 'Thay nước ngọt/trà sữa bằng nước lọc, trà không đường hoặc giảm mức đường xuống 30%.',
+      targetDays: [],
+    },
+  },
+  {
+    keywords: ['ăn khuya', 'sau 21h', 'sau 22h', 'đêm', 'mì gói'],
+    penalty: 10,
+    issue: {
+      title: 'Ăn khuya hoặc dùng đồ ăn nhanh đêm',
+      reason: 'Gây áp lực lên hệ tiêu hóa khi cơ thể chuẩn bị nghỉ ngơi, ảnh hưởng xấu tới chất lượng giấc ngủ sâu.',
+    },
+    solution: {
+      category: 'diet',
+      title: 'Ngừng ăn chính trước 20h30',
+      detail: 'Kết thúc bữa tối trước giờ ngủ tối thiểu 2–3 tiếng; nếu đói nhẹ chỉ dùng sữa ấm hoặc ít hạt.',
+      targetDays: [],
+    },
+  },
+  {
+    keywords: ['chiên', 'rượu', 'bia', 'ăn mặn', 'đồ ăn nhanh', 'gà rán'],
+    penalty: 10,
+    issue: {
+      title: 'Thực phẩm nhiều dầu mỡ hoặc muối',
+      reason: 'Tăng gánh nặng chuyển hóa cho gan, giữ nước và dễ dẫn tới mệt mỏi, nặng bụng.',
+    },
+    solution: {
+      category: 'diet',
+      title: 'Ưu tiên món hấp luộc & rau xanh',
+      detail: 'Giảm đồ chiên rán, bổ sung ít nhất 1 đĩa rau xanh và nguồn đạm nạc vào mỗi bữa chính.',
+      targetDays: [],
+    },
+  },
+  {
+    keywords: ['ít nước', 'dưới 1', 'quên uống nước', '1 lít', '1l'],
+    penalty: 8,
+    issue: {
+      title: 'Uống chưa đủ lượng nước mỗi ngày',
+      reason: 'Thiếu nước làm giảm sự tập trung, dễ gây đau đầu nhẹ và làm chậm quá trình trao đổi chất.',
+    },
+    solution: {
+      category: 'diet',
+      title: 'Uống đủ 2 lít nước/ngày',
+      detail: 'Đặt chai nước ngay bàn làm việc, uống đều từng ngụm nhỏ xuyên suốt trong ngày.',
+      targetDays: [],
+    },
+  },
+  {
+    keywords: ['thức khuya', 'ngủ muộn', 'sau 24h', '1h', '2h', 'dưới 6 tiếng', 'thiếu ngủ', 'ít ngủ'],
+    penalty: 14,
+    issue: {
+      title: 'Thức khuya hoặc ngủ không đủ giấc',
+      reason: 'Làm rối loạn đồng hồ sinh học, giảm khả năng phục hồi tế bào, suy giảm trí nhớ và tăng cảm giác thèm ăn ngọt.',
+    },
+    solution: {
+      category: 'lifestyle',
+      title: 'Đi ngủ cố định trước 23h30',
+      detail: 'Đảm bảo ngủ đủ 7–8 tiếng mỗi đêm để hệ thần kinh và nội tiết phục hồi tối ưu.',
+      targetDays: [],
+    },
+  },
+  {
+    keywords: ['điện thoại', 'màn hình', 'lướt web', 'game', 'căng thẳng', 'stress', 'áp lực'],
+    penalty: 8,
+    issue: {
+      title: 'Căng thẳng & tiếp xúc màn hình muộn',
+      reason: 'Ánh sáng xanh ức chế hormone Melatonin khiến khó vào giấc ngủ sâu, làm tăng mệt mỏi tâm lý.',
+    },
+    solution: {
+      category: 'lifestyle',
+      title: 'Tắt màn hình 30 phút trước ngủ',
+      detail: 'Thay bằng nghe nhạc nhẹ, đọc sách hoặc hít thở sâu 4-6 trong 5 phút để giải tỏa căng thẳng.',
+      targetDays: [],
+    },
+  },
+  {
+    keywords: ['ngồi lâu', 'ngồi nhiều', '8 tiếng', '9 tiếng', '10 tiếng', 'không tập', 'ít vận động', 'lười vận động', 'mỏi cổ'],
+    penalty: 14,
+    issue: {
+      title: 'Ngồi lâu & thiếu vận động thể chất',
+      reason: 'Ngồi liên tục làm giảm tuần hoàn máu, gây đau mỏi cổ vai gáy và suy giảm sức bền tim phổi sớm ở người trẻ.',
+    },
+    solution: {
+      category: 'workout',
+      title: 'Đi bộ nhanh hoặc Cardio 30 phút',
+      detail: 'Vận động 3 buổi/tuần (chạy bộ chậm, đạp xe, nhảy dây hoặc cầu lông) giúp tăng thể lực và giải tỏa stress.',
+      targetDays: [1, 3, 5],
+    },
+    extraSolution: {
+      category: 'workout',
+      title: 'Đứng dậy giãn cơ cổ vai gáy',
+      detail: 'Sau mỗi 60 phút ngồi học/làm việc, đứng dậy vươn vai xoay cổ 3–5 phút.',
+      targetDays: [2, 4, 0],
+    },
+  },
+];
+
+const POSITIVE_PATTERNS = [
+  { keywords: ['uống đủ 2', '2 lít', '2l', 'nhiều nước'], bonus: 4 },
+  { keywords: ['đủ rau', 'trái cây', 'eat clean', 'lành mạnh', 'tự nấu'], bonus: 6 },
+  { keywords: ['ngủ sớm', 'ngủ đủ', '7-8 tiếng', '23h'], bonus: 6 },
+  { keywords: ['đi bộ', 'chạy bộ', 'gym', 'bơi', 'thể thao', 'yoga', 'đạp xe'], bonus: 8 },
+];
+
+export const buildLifestyleFallback = ({ dietHabit = '', lifestyleHabit = '', workoutHabit = '', ownerName = 'bạn' }) => {
+  const combined = `${dietHabit} ${lifestyleHabit} ${workoutHabit}`.toLowerCase();
+  let score = 82;
+  const issues = [];
+  const solutions = [];
+  const addedTitles = new Set();
+
+  const pushSolution = (sol) => {
+    if (sol && !addedTitles.has(sol.title)) {
+      addedTitles.add(sol.title);
+      solutions.push(sol);
+    }
+  };
+
+  for (const rule of LIFESTYLE_RULES) {
+    if (rule.keywords.some((kw) => combined.includes(kw))) {
+      score -= rule.penalty;
+      issues.push(rule.issue);
+      pushSolution(rule.solution);
+      if (rule.extraSolution) pushSolution(rule.extraSolution);
+    }
+  }
+
+  for (const pos of POSITIVE_PATTERNS) {
+    if (pos.keywords.some((kw) => combined.includes(kw))) {
+      score += pos.bonus;
+    }
+  }
+
+  score = Math.max(25, Math.min(96, score));
+
+  // Nếu người dùng nhập thói quen tốt và chưa phát hiện vấn đề nào
+  if (solutions.length === 0) {
+    pushSolution({
+      category: 'diet',
+      title: 'Duy trì thực đơn cân bằng 4 nhóm',
+      detail: 'Tiếp tục bổ sung đủ đạm nạc, rau xanh và 2 lít nước lọc mỗi ngày.',
+      targetDays: [],
+    });
+    pushSolution({
+      category: 'workout',
+      title: 'Tập thể lực xen kẽ 3 buổi/tuần',
+      detail: 'Duy trì đi bộ nhanh, chạy bộ hoặc thể thao yêu thích 30–45 phút/buổi.',
+      targetDays: [1, 3, 5],
+    });
+    pushSolution({
+      category: 'lifestyle',
+      title: 'Giữ nhịp sinh học ngủ đủ giấc',
+      detail: 'Duy trì khung giờ ngủ trước 23h30 và giãn cơ 10 phút vào buổi tối.',
+      targetDays: [2, 4, 0],
+    });
+  } else if (!solutions.some((s) => s.category === 'workout')) {
+    pushSolution({
+      category: 'workout',
+      title: 'Vận động nhẹ 30 phút (T2, T4, T6)',
+      detail: 'Bổ sung đi bộ nhanh, đạp xe hoặc giãn cơ giúp nâng cao năng lượng.',
+      targetDays: [1, 3, 5],
+    });
+  }
+
+  let overallStatus = 'GOOD';
+  let summary = `Thói quen sinh hoạt của ${ownerName} hiện ở mức khá tốt! Bạn chỉ cần duy trì đều đặn và tối ưu thêm vài chi tiết nhỏ bên dưới.`;
+
+  if (score < 55) {
+    overallStatus = 'NEEDS_IMPROVEMENT';
+    summary = `Lối sống hiện tại của ${ownerName} đang có khá nhiều thói quen gây hao hụt năng lượng và tiềm ẩn rủi ro sức khỏe về lâu dài. Hãy ưu tiên sửa 2–3 điểm cốt lõi trước nhé.`;
+  } else if (score < 75) {
+    overallStatus = 'WARNING';
+    summary = `Lối sống của ${ownerName} ở mức trung bình khá, nhưng vẫn còn một số thói quen cần điều chỉnh sớm để cơ thể khỏe khoắn và tỉnh táo hơn mỗi ngày.`;
+  }
+
+  return {
+    overallStatus,
+    lifestyleScore: score,
+    summary,
+    issues,
+    solutions,
+  };
+};
+
+export const evaluateLifestyleHabits = async ({
+  dietHabit = '',
+  lifestyleHabit = '',
+  workoutHabit = '',
+  ownerName = 'bạn',
+  recentRecords = [],
+}) => {
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+  if (!apiKey) {
+    const fallback = buildLifestyleFallback({ dietHabit, lifestyleHabit, workoutHabit, ownerName });
+    return {
+      ...fallback,
+      isFallback: true,
+      disclaimer: MANDATORY_DISCLAIMER,
+    };
+  }
+
+  try {
+    let optionalVitals = 'Không có dữ liệu đo chỉ số y tế (người dùng đánh giá thuần theo thói quen lối sống).';
+    if (recentRecords.length > 0) {
+      optionalVitals = recentRecords
+        .slice(-4)
+        .map((r) => `${r.type}: ${r.type === 'BLOOD_PRESSURE' ? `${r.systolic}/${r.diastolic}` : r.value} ${r.unit || ''}`)
+        .join('; ');
+    }
+
+    const prompt = `Bạn là Chuyên gia Sức khỏe & Lối sống AI của HealthJourney, giao tiếp gần gũi, khoa học và thực tế với người trẻ.
+Hãy đánh giá thói quen tự nhập của người dùng "${ownerName}" (KHÔNG yêu cầu người dùng phải đo chỉ số y tế) và trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm văn bản ngoài JSON) theo cấu trúc sau:
+{
+  "overallStatus": "GOOD" | "WARNING" | "NEEDS_IMPROVEMENT",
+  "lifestyleScore": <số nguyên 0-100>,
+  "summary": "<1-2 câu tóm tắt ngắn gọn bằng tiếng Việt>",
+  "issues": [
+    {
+      "title": "<tên vấn đề ngắn gọn 4-7 từ>",
+      "reason": "<giải thích ngắn gọn 1 câu vì sao chưa ổn>"
+    }
+  ],
+  "solutions": [
+    {
+      "category": "diet" | "lifestyle" | "workout",
+      "title": "<hành động ngắn gọn 3-6 từ để tick hàng ngày>",
+      "detail": "<hướng dẫn thực tế 1 câu ngắn>",
+      "targetDays": <mảng số [] nếu mỗi ngày, hoặc [1,3,5] cho T2/T4/T6, [2,4,0] cho T3/T5/CN>
+    }
+  ]
+}
+
+DỮ LIỆU THÓI QUEN NGƯỜI DÙNG NHẬP:
+- Ăn uống: ${dietHabit || '(Chưa nhập)'}
+- Sinh hoạt & Giấc ngủ: ${lifestyleHabit || '(Chưa nhập)'}
+- Luyện tập: ${workoutHabit || '(Chưa nhập)'}
+- Thông tin bổ sung (nếu có): ${optionalVitals}
+
+YÊU CẦU:
+- Chỉ rõ các thói quen ổn hay chưa ổn; nếu thói quen đã tốt thì ghi nhận tích cực và gợi ý tối ưu nhẹ (issues có thể rỗng).
+- Các mục solutions phải ngắn gọn, thiết thực cho người trẻ dễ áp dụng vào Bảng thói quen tuần (3-5 mục).
+- Luôn dùng tiếng Việt có dấu chuẩn xác, không chẩn đoán bệnh lý.`;
+
+    const genAI = geminiClientFactory.createClient(apiKey);
+    const model = genAI.getGenerativeModel({
+      model: 'gemini-1.5-flash',
+      generationConfig: {
+        maxOutputTokens: 1200,
+        temperature: 0.4,
+      },
+    });
+
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Gemini API timeout sau 10 giây')), GEMINI_TIMEOUT_MS)
+    );
+
+    const result = await Promise.race([model.generateContent(prompt), timeoutPromise]);
+    const rawText = result.response.text();
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      throw new Error('Không phân tích được JSON từ phản hồi Gemini');
+    }
+
+    const parsed = JSON.parse(jsonMatch[0]);
+    if (!parsed.summary || !Array.isArray(parsed.solutions)) {
+      throw new Error('Cấu trúc JSON đánh giá lối sống không đầy đủ');
+    }
+
+    return {
+      overallStatus: ['GOOD', 'WARNING', 'NEEDS_IMPROVEMENT'].includes(parsed.overallStatus)
+        ? parsed.overallStatus
+        : 'WARNING',
+      lifestyleScore: Number(parsed.lifestyleScore) || 70,
+      summary: parsed.summary,
+      issues: Array.isArray(parsed.issues) ? parsed.issues : [],
+      solutions: parsed.solutions.map((s) => ({
+        category: ['diet', 'workout', 'lifestyle'].includes(s.category) ? s.category : 'lifestyle',
+        title: String(s.title || '').trim(),
+        detail: String(s.detail || '').trim(),
+        targetDays: Array.isArray(s.targetDays) ? s.targetDays : [],
+      })),
+      isFallback: false,
+      disclaimer: MANDATORY_DISCLAIMER,
+    };
+  } catch (error) {
+    console.error('[AI Lifestyle Eval Fallback]:', error.message);
+    const fallback = buildLifestyleFallback({ dietHabit, lifestyleHabit, workoutHabit, ownerName });
+    return {
+      ...fallback,
+      isFallback: true,
+      disclaimer: MANDATORY_DISCLAIMER,
+    };
+  }
+};

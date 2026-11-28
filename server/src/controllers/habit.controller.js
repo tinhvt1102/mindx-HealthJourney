@@ -1,5 +1,6 @@
 import { HabitPlan } from '../models/HabitPlan.js';
 import { HabitLog } from '../models/HabitLog.js';
+import { Family } from '../models/Family.js';
 import crypto from 'crypto';
 
 /**
@@ -230,6 +231,13 @@ export const syncFromAi = async (req, res) => {
     let currentCategory = null;
     let order = 0;
 
+    let workoutIndex = 0;
+    const WORKOUT_SCHEDULES = [
+      [1, 3, 5], // Thứ 2, Thứ 4, Thứ 6
+      [2, 4, 0], // Thứ 3, Thứ 5, Chủ nhật
+      [6, 0],    // Thứ 7, Chủ nhật
+    ];
+
     for (const rawLine of lines) {
       const line = rawLine.trim();
       if (!line) continue;
@@ -279,12 +287,19 @@ export const syncFromAi = async (req, res) => {
 
       if (title && title.length > 2) {
         const id = `ai_${currentCategory}_${Date.now()}_${order}`;
+        // Smart Weekly Split: các bài tập xen kẽ ngày trong tuần để tránh lặp lại 7/7 giống nhau
+        let targetDays = [];
+        if (currentCategory === 'workout' && !title.toLowerCase().includes('nghỉ ngơi')) {
+          targetDays = WORKOUT_SCHEDULES[workoutIndex % WORKOUT_SCHEDULES.length];
+          workoutIndex++;
+        }
+
         items.push({
           id,
           category: currentCategory,
           title,
           detail,
-          targetDays: [], // Áp dụng mỗi ngày
+          targetDays,
           order: order++,
         });
       }
@@ -322,5 +337,134 @@ export const syncFromAi = async (req, res) => {
   } catch (error) {
     console.error('[syncFromAi Error]:', error);
     return res.status(500).json({ success: false, message: 'Lỗi server khi đồng bộ từ AI', error: error.message });
+  }
+};
+
+/**
+ * @desc Đánh dấu hoàn thành tất cả các mục thói quen được lên lịch trong ngày
+ * @route POST /api/habits/complete-today
+ */
+export const completeToday = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const { date, itemIds } = req.body;
+    const targetDate = date || new Date().toISOString().split('T')[0];
+
+    if (!Array.isArray(itemIds) || itemIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'Danh sách itemIds không được để trống' });
+    }
+
+    const log = await HabitLog.findOneAndUpdate(
+      { userId, date: targetDate },
+      { $addToSet: { completedItemIds: { $each: itemIds } } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    const streak = await calculateHabitStreak(userId);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Đã hoàn thành tất cả mục tiêu hôm nay!',
+      log,
+      streak,
+    });
+  } catch (error) {
+    console.error('[completeToday Error]:', error);
+    return res.status(500).json({ success: false, message: 'Lỗi server khi hoàn thành mục tiêu hôm nay', error: error.message });
+  }
+};
+
+/**
+ * @desc Lấy % hoàn thành kế hoạch tuần của các thành viên trong gia đình (Thi đua Gia đình)
+ * @route GET /api/habits/family-progress?date=YYYY-MM-DD
+ */
+export const getFamilyHabitProgress = async (req, res) => {
+  try {
+    const userId = req.user._id;
+    const queryDate = req.query.date || new Date().toISOString().split('T')[0];
+    const weekStart = getMondayOfWeek(queryDate);
+    const weekDates = getWeekDateList(weekStart);
+
+    const family = await Family.findOne({ 'members.userId': userId }).populate(
+      'members.userId',
+      'fullName name email avatar avatarUrl isDependent'
+    );
+
+    if (!family || !family.members?.length) {
+      return res.status(200).json({
+        success: true,
+        familyName: null,
+        members: [],
+      });
+    }
+
+    const memberIds = family.members
+      .map((m) => m.userId?._id || m.userId)
+      .filter(Boolean);
+
+    const [plans, logs] = await Promise.all([
+      HabitPlan.find({ userId: { $in: memberIds }, weekStart }),
+      HabitLog.find({ userId: { $in: memberIds }, date: { $in: weekDates } }),
+    ]);
+
+    const planByUser = new Map(plans.map((p) => [p.userId.toString(), p]));
+    const logsByUser = new Map();
+    logs.forEach((l) => {
+      const uid = l.userId.toString();
+      if (!logsByUser.has(uid)) logsByUser.set(uid, []);
+      logsByUser.get(uid).push(l);
+    });
+
+    const progressList = await Promise.all(
+      family.members.slice(0, 6).map(async (m) => {
+        const u = m.userId || {};
+        const uid = (u._id || m.userId).toString();
+        const plan = planByUser.get(uid);
+        const userLogs = logsByUser.get(uid) || [];
+
+        let totalScheduled = 0;
+        let totalCompleted = 0;
+
+        if (plan && plan.items?.length) {
+          const logMap = new Map(userLogs.map((l) => [l.date, new Set(l.completedItemIds || [])]));
+          weekDates.forEach((dateStr) => {
+            const dow = new Date(dateStr + 'T00:00:00Z').getUTCDay();
+            const doneSet = logMap.get(dateStr) || new Set();
+            plan.items.forEach((item) => {
+              const scheduled = !item.targetDays?.length || item.targetDays.includes(dow);
+              if (scheduled) {
+                totalScheduled += 1;
+                if (doneSet.has(item.id)) totalCompleted += 1;
+              }
+            });
+          });
+        }
+
+        const percentage = totalScheduled > 0 ? Math.round((totalCompleted / totalScheduled) * 100) : 0;
+        const streak = await calculateHabitStreak(uid);
+
+        return {
+          userId: uid,
+          name: u.fullName || u.name || u.email || 'Thành viên',
+          avatar: u.avatar || u.avatarUrl || '',
+          isSelf: uid === userId.toString(),
+          isDependent: Boolean(u.isDependent),
+          percentage,
+          currentStreak: streak.currentStreak || 0,
+          hasPlan: Boolean(plan && plan.items?.length),
+        };
+      })
+    );
+
+    progressList.sort((a, b) => b.percentage - a.percentage);
+
+    return res.status(200).json({
+      success: true,
+      familyName: family.name,
+      members: progressList,
+    });
+  } catch (error) {
+    console.error('[getFamilyHabitProgress Error]:', error);
+    return res.status(500).json({ success: false, message: 'Lỗi server khi lấy tiến độ gia đình', error: error.message });
   }
 };

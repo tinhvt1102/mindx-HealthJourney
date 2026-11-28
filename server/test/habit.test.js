@@ -44,9 +44,12 @@ describe('Integration Test: Weekly Habit Board & Habit Streak (Phương án B & 
   });
 
   after(async () => {
-    await HabitPlan.deleteMany({ userId: testUser._id });
-    await HabitLog.deleteMany({ userId: testUser._id });
-    await User.deleteMany({ email: testEmail });
+    if (mongoose.connection.readyState !== 0) {
+      await HabitPlan.deleteMany({ userId: testUser._id });
+      await HabitLog.deleteMany({ userId: testUser._id });
+      await User.deleteMany({ email: testEmail });
+      await mongoose.disconnect();
+    }
   });
 
   it('1.1 GET /api/habits/week -> Yêu cầu xác thực token (401 khi thiếu)', async () => {
@@ -87,6 +90,9 @@ describe('Integration Test: Weekly Habit Board & Habit Streak (Phương án B & 
     const workoutItems = res.body.plan.items.filter((i) => i.category === 'workout');
     assert(dietItems.length >= 2, 'Cần có ít nhất 2 mục ăn uống');
     assert(workoutItems.length >= 2, 'Cần có ít nhất 2 mục tập luyện');
+    assert(workoutItems[0].targetDays.length > 0, 'Bài tập 1 phải được phân lịch ngày trong tuần');
+    assert(workoutItems[1].targetDays.length > 0, 'Bài tập 2 phải được phân lịch ngày xen kẽ');
+    assert.notDeepStrictEqual(workoutItems[0].targetDays, workoutItems[1].targetDays);
   });
 
   it('1.3 GET /api/habits/week -> Lấy kế hoạch tuần hiện tại kèm 7 ngày', async () => {
@@ -142,5 +148,31 @@ describe('Integration Test: Weekly Habit Board & Habit Streak (Phương án B & 
 
     assert.strictEqual(uncheckRes.status, 200);
     assert(!uncheckRes.body.log.completedItemIds.includes(firstItem.id));
+  });
+
+  it('1.6 POST /api/habits/complete-today -> Hoàn thành tất cả mục hôm nay trong 1 lần bấm', async () => {
+    const weekRes = await request(app)
+      .get(`/api/habits/week?date=${today}`)
+      .set('Authorization', `Bearer ${userToken}`);
+
+    const ids = weekRes.body.plan.items.map((i) => i.id);
+    const completeRes = await request(app)
+      .post('/api/habits/complete-today')
+      .set('Authorization', `Bearer ${userToken}`)
+      .send({ date: today, itemIds: ids });
+
+    assert.strictEqual(completeRes.status, 200);
+    assert.strictEqual(completeRes.body.success, true);
+    assert.strictEqual(completeRes.body.log.completedItemIds.length, ids.length);
+  });
+
+  it('1.7 GET /api/habits/family-progress -> Trả về danh sách tiến độ gia đình an toàn', async () => {
+    const res = await request(app)
+      .get(`/api/habits/family-progress?date=${today}`)
+      .set('Authorization', `Bearer ${userToken}`);
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(res.body.success, true);
+    assert(Array.isArray(res.body.members));
   });
 });

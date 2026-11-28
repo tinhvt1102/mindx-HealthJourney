@@ -57,7 +57,14 @@ const SECTION_MATCHERS = [
 /**
  * Component Trợ lý AI Tóm tắt Xu hướng & Gợi ý Quy trình Ăn uống / Tập luyện
  */
-export default function AiSummaryCard({ memberId, familyId, memberName = 'bạn', isSelfView = true, onOpenHabits = null }) {
+export default function AiSummaryCard({
+  memberId,
+  familyId,
+  memberName = 'bạn',
+  isSelfView = true,
+  onOpenHabits = null,
+  onOpenLifestyleEval = null,
+}) {
   const [loading, setLoading] = useState(false);
   const [summaryData, setSummaryData] = useState(null);
   const [error, setError] = useState(null);
@@ -252,16 +259,28 @@ export default function AiSummaryCard({ memberId, familyId, memberName = 'bạn'
         {!loading && !summaryData && !insufficientData && !error && (
           <div className="py-4 text-center">
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 max-w-xl mx-auto">
-              Nhấn nút <strong>"Tạo phân tích AI"</strong> để AI đánh giá diễn biến chỉ số sức khỏe và đề xuất{' '}
-              <strong>quy trình ăn uống</strong>, <strong>lịch tập luyện</strong> phù hợp với thể trạng hiện tại.
+              Nhấn nút <strong>"Tạo phân tích AI"</strong> để AI đánh giá diễn biến chỉ số sức khỏe, hoặc nhập thói quen ăn uống &amp; sinh hoạt hàng ngày để nhận góp ý mà <strong>không cần đo chỉ số</strong>.
             </p>
-            <button
-              onClick={() => fetchSummary(false)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-xl transition-all cursor-pointer border border-emerald-200 dark:border-emerald-800 shadow-2xs"
-            >
-              <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Bắt đầu phân tích & nhận lộ trình</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => fetchSummary(false)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-xl transition-all cursor-pointer border border-emerald-200 dark:border-emerald-800 shadow-2xs"
+              >
+                <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Phân tích chỉ số &amp; nhận lộ trình</span>
+              </button>
+              {isSelfView && onOpenLifestyleEval && (
+                <button
+                  type="button"
+                  onClick={onOpenLifestyleEval}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 rounded-xl transition-all cursor-pointer border border-sky-200 dark:border-sky-800 shadow-2xs"
+                >
+                  <Sparkles className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+                  <span>Đánh giá theo thói quen (Không cần chỉ số)</span>
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -275,9 +294,19 @@ export default function AiSummaryCard({ memberId, familyId, memberName = 'bạn'
                 Hệ thống cần tối thiểu <strong>{insufficientData.minRequired} bản ghi</strong> để nhận diện chính xác xu hướng và gợi ý quy trình ăn uống/tập luyện.
                 Hiện tại {isSelfView ? 'bạn' : memberName} mới có <strong>{insufficientData.recordCount} bản ghi</strong> được ghi nhận.
               </p>
-              <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
-                👉 Vui lòng ghi thêm các chỉ số huyết áp, nhịp tim hoặc cân nặng để sử dụng tính năng này.
+              <p className="text-[11px] text-amber-700 dark:text-amber-300 font-medium mb-2.5">
+                👉 Ghi thêm chỉ số sức khỏe, hoặc đánh giá ngay theo thói quen ăn uống, sinh hoạt hàng ngày của bạn.
               </p>
+              {isSelfView && onOpenLifestyleEval && (
+                <button
+                  type="button"
+                  onClick={onOpenLifestyleEval}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Đánh giá theo thói quen ngay (Không cần đo chỉ số)</span>
+                </button>
+              )}
             </div>
           </div>
         )}
