@@ -22,6 +22,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import { familyService, policyService } from '../services/api';
+import { useLanguage } from '../context/LanguageContext';
 
 // Cấu hình 6 loại chỉ số sức khỏe hiển thị trên ma trận
 const HEALTH_METRICS = [
@@ -82,6 +83,7 @@ const HEALTH_METRICS = [
 ];
 
 export default function PrivacyMatrixPage({ currentUser, onBack }) {
+  const { lang } = useLanguage();
   const [families, setFamilies] = useState([]);
   const [selectedFamilyId, setSelectedFamilyId] = useState(null);
   const [selectedFamilyName, setSelectedFamilyName] = useState('');
@@ -293,11 +295,13 @@ export default function PrivacyMatrixPage({ currentUser, onBack }) {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-2xl font-bold text-slate-900">
-                Quyền riêng tư & Chia sẻ
+                {lang === 'en' ? 'Privacy & Data Sharing' : 'Quyền riêng tư & Chia sẻ'}
               </h1>
             </div>
             <p className="text-sm text-slate-600 mt-1 leading-relaxed max-w-2xl">
-              Chủ động chọn những người thân được xem chỉ số sức khỏe của bạn. Dữ liệu cá nhân luôn được giữ kín, chỉ chia sẻ khi bạn cho phép.
+              {lang === 'en'
+                ? 'Choose which family members can see each health metric. Your personal records stay private until you enable sharing.'
+                : 'Chủ động chọn những người thân được xem chỉ số sức khỏe của bạn. Dữ liệu cá nhân luôn được giữ kín, chỉ chia sẻ khi bạn cho phép.'}
             </p>
           </div>
         </div>
@@ -311,7 +315,7 @@ export default function PrivacyMatrixPage({ currentUser, onBack }) {
               disabled={saving}
               className="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
             >
-              Hủy thay đổi
+              {lang === 'en' ? 'Discard' : 'Hủy thay đổi'}
             </button>
           )}
 

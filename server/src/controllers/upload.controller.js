@@ -2,7 +2,46 @@ import cloudinary from '../config/cloudinary.js';
 import { User } from '../models/User.js';
 
 /**
- * Upload Avatar lên Cloudinary và cập nhật trực tiếp vào tài khoản User
+ * Helper upload buffer ảnh lên Cloudinary (hoặc fallback Data URI nếu chưa cấu hình Cloudinary ở môi trường dev)
+ */
+export const uploadImageBufferToAvatarUrl = async (file) => {
+  const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
+  const hasCloudinary =
+    CLOUDINARY_CLOUD_NAME &&
+    CLOUDINARY_API_KEY &&
+    CLOUDINARY_API_SECRET &&
+    CLOUDINARY_API_SECRET !== 'dien_api_secret_vao_day';
+
+  if (!hasCloudinary) {
+    const mime = file.mimetype || 'image/png';
+    return `data:${mime};base64,${file.buffer.toString('base64')}`;
+  }
+
+  cloudinary.config({
+    cloud_name: CLOUDINARY_CLOUD_NAME,
+    api_key: CLOUDINARY_API_KEY,
+    api_secret: CLOUDINARY_API_SECRET,
+  });
+
+  const result = await new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: 'healthjourney/avatars',
+        transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }],
+      },
+      (error, resData) => {
+        if (error) return reject(error);
+        resolve(resData);
+      }
+    );
+    stream.end(file.buffer);
+  });
+
+  return result.secure_url;
+};
+
+/**
+ * Upload Avatar và cập nhật trực tiếp vào tài khoản User hiện tại
  * @route POST /api/v1/upload/avatar
  * @access Private (yêu cầu Bearer Token)
  */
@@ -15,59 +54,25 @@ export const uploadAvatar = async (req, res) => {
       });
     }
 
-    // Kiểm tra cấu hình Cloudinary trong .env
-    const { CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, CLOUDINARY_API_SECRET } = process.env;
-    if (!CLOUDINARY_CLOUD_NAME || !CLOUDINARY_API_KEY || !CLOUDINARY_API_SECRET || CLOUDINARY_API_SECRET === 'dien_api_secret_vao_day') {
-      return res.status(503).json({
-        success: false,
-        message: 'Dịch vụ Cloudinary chưa được cấu hình API Secret trong file server/.env!',
-      });
-    }
+    const avatarUrl = await uploadImageBufferToAvatarUrl(req.file);
 
-    // Đảm bảo cloudinary SDK luôn nhận đúng config mới nhất
-    cloudinary.config({
-      cloud_name: CLOUDINARY_CLOUD_NAME,
-      api_key: CLOUDINARY_API_KEY,
-      api_secret: CLOUDINARY_API_SECRET,
-    });
-
-    // Upload buffer lên Cloudinary
-    const uploadStream = () => {
-      return new Promise((resolve, reject) => {
-        const stream = cloudinary.uploader.upload_stream(
-          {
-            folder: 'healthjourney/avatars',
-            transformation: [{ width: 400, height: 400, crop: 'fill', gravity: 'face' }],
-          },
-          (error, result) => {
-            if (error) return reject(error);
-            resolve(result);
-          }
-        );
-        stream.end(req.file.buffer);
-      });
-    };
-
-    const result = await uploadStream();
-
-    // Cập nhật URL ảnh mới vào User hiện tại
     const user = await User.findByIdAndUpdate(
       req.user._id,
-      { avatar: result.secure_url, avatarUrl: result.secure_url },
+      { avatar: avatarUrl, avatarUrl },
       { new: true }
     );
 
     return res.status(200).json({
       success: true,
-      message: 'Upload ảnh đại diện thành công',
-      avatarUrl: result.secure_url,
+      message: 'Cập nhật ảnh đại diện thành công',
+      avatarUrl,
       user,
     });
   } catch (error) {
     console.error('[Upload Avatar Error]:', error);
     return res.status(500).json({
       success: false,
-      message: 'Lỗi server khi upload ảnh lên Cloudinary',
+      message: 'Lỗi server khi tải ảnh đại diện',
       error: error.message,
     });
   }

@@ -9,9 +9,12 @@ import {
   updateFamily,
   deleteFamily,
   removeMember,
+  updateFamilyMember,
+  uploadMemberAvatar,
   createDependentProfile,
   nudgeFamilyMember,
 } from '../controllers/family.controller.js';
+import { upload } from '../middlewares/upload.middleware.js';
 import {
   getFamilySharingPolicies,
   updateFamilySharingPolicies,
@@ -34,7 +37,9 @@ router.route('/:id')
   .put(updateFamily)
   .delete(deleteFamily);
 
-// Xóa thành viên hoặc thành viên tự rời nhóm (SCRUM-34)
+// Cập nhật tên gọi, vai trò, ảnh đại diện & Xóa thành viên (SCRUM-34)
+router.put('/:id/members/:memberId', updateFamilyMember);
+router.post('/:id/members/:memberId/avatar', upload.single('avatar'), uploadMemberAvatar);
 router.delete('/:id/members/:memberId', removeMember);
 
 // Caregiver Features: Hồ sơ phụ thuộc (Ông bà / Trẻ nhỏ) & Gửi lời nhắc yêu thương

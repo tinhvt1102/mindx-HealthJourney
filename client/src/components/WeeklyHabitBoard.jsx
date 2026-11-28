@@ -22,6 +22,7 @@ import { ResponsiveContainer, AreaChart, Area } from 'recharts';
 import { habitService, healthRecordService } from '../services/api';
 import { evaluateMedicalThreshold } from '../utils/healthThresholds';
 import LifestyleEvaluatorModal from './LifestyleEvaluatorModal';
+import { useLanguage } from '../context/LanguageContext';
 
 const DAY_COLUMNS = [
   { short: 'T2', full: 'Thứ 2', dow: 1 },
@@ -57,6 +58,7 @@ const formatTargetDaysLabel = (targetDays) => {
 };
 
 export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi = null }) {
+  const { lang } = useLanguage();
   const [currentDate, setCurrentDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -436,9 +438,15 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
               <Check className="w-4 h-4" />
               <span>
                 {completingToday
-                  ? 'Đang lưu...'
+                  ? lang === 'en'
+                    ? 'Saving...'
+                    : 'Đang lưu...'
                   : isTodayFullyDone
-                  ? 'Đã hoàn thành hôm nay'
+                  ? lang === 'en'
+                    ? 'Completed Today'
+                    : 'Đã hoàn thành hôm nay'
+                  : lang === 'en'
+                  ? 'Complete Today'
                   : 'Hoàn thành hôm nay'}
               </span>
             </button>
@@ -455,7 +463,7 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
               type="button"
               onClick={handlePrevWeek}
               className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-all cursor-pointer"
-              title="Tuần trước"
+              title={lang === 'en' ? 'Previous week' : 'Tuần trước'}
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -466,7 +474,7 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
               type="button"
               onClick={handleNextWeek}
               className="p-1.5 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-700 rounded-lg transition-all cursor-pointer"
-              title="Tuần sau"
+              title={lang === 'en' ? 'Next week' : 'Tuần sau'}
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -476,7 +484,7 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
             onClick={handleCurrentWeek}
             className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition-all cursor-pointer"
           >
-            Hôm nay
+            {lang === 'en' ? 'Today' : 'Hôm nay'}
           </button>
         </div>
 
@@ -493,7 +501,7 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
               }`}
             >
               <Table2 className="w-3.5 h-3.5" />
-              <span>Bảng tuần</span>
+              <span>{lang === 'en' ? 'Weekly Board' : 'Bảng tuần'}</span>
             </button>
             <button
               type="button"
@@ -505,16 +513,16 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
               }`}
             >
               <CheckSquare className="w-3.5 h-3.5" />
-              <span>Chi tiết hôm nay</span>
+              <span>{lang === 'en' ? "Today's Focus" : 'Chi tiết hôm nay'}</span>
             </button>
           </div>
 
           <div className="flex items-center gap-1 bg-slate-100/90 dark:bg-slate-800 p-1 rounded-xl">
             {[
-              { id: 'all', label: 'Tất cả' },
-              { id: 'diet', label: 'Ăn uống' },
-              { id: 'workout', label: 'Tập luyện' },
-              { id: 'lifestyle', label: 'Sinh hoạt' },
+              { id: 'all', label: lang === 'en' ? 'All' : 'Tất cả' },
+              { id: 'diet', label: lang === 'en' ? 'Diet' : 'Ăn uống' },
+              { id: 'workout', label: lang === 'en' ? 'Workout' : 'Tập luyện' },
+              { id: 'lifestyle', label: lang === 'en' ? 'Lifestyle' : 'Sinh hoạt' },
             ].map((cat) => (
               <button
                 key={cat.id}
@@ -540,7 +548,7 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-sky-50 dark:bg-sky-950/60 hover:bg-sky-100 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800 rounded-xl text-xs font-bold transition-all cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            <span>AI Đánh giá thói quen</span>
+            <span>{lang === 'en' ? 'AI Habit Check' : 'AI Đánh giá thói quen'}</span>
           </button>
           <button
             type="button"
@@ -549,7 +557,15 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
             className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800 rounded-xl text-xs font-bold transition-all cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            <span>{syncing ? 'Đang đồng bộ...' : 'Đồng bộ từ AI'}</span>
+            <span>
+              {syncing
+                ? lang === 'en'
+                  ? 'Syncing...'
+                  : 'Đang đồng bộ...'
+                : lang === 'en'
+                ? 'Sync from AI'
+                : 'Đồng bộ từ AI'}
+            </span>
           </button>
           <button
             type="button"
@@ -557,7 +573,7 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
             className="inline-flex items-center gap-1 px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Thêm mục</span>
+            <span>{lang === 'en' ? 'Add Habit' : 'Thêm mục'}</span>
           </button>
         </div>
       </div>
@@ -943,140 +959,211 @@ export default function WeeklyHabitBoard({ initialAiText = null, onNavigateToAi 
         </div>
       </div>
 
-      {/* ─── MODAL THÊM MỤC MỚI (Hỗ trợ chọn lịch ngày trong tuần) ─── */}
+      {/* ─── MODAL THÊM MỤC MỚI (Split Studio 2 Cột — Clinical Teal) ─── */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 w-full max-w-md shadow-2xl">
-            <h3 className="text-base font-bold text-slate-900 dark:text-white mb-4">
-              Thêm thói quen vào ma trận tuần
-            </h3>
-            <form onSubmit={handleAddItem} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                  Nhóm thói quen
-                </label>
-                <div className="grid grid-cols-3 gap-2">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150"
+          onClick={() => setShowAddModal(false)}
+        >
+          <div
+            className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* ─── CỘT TRÁI: CHỌN NHÓM & MẪU THÓI QUEN NHANH ─── */}
+            <aside className="md:col-span-5 bg-teal-50/75 dark:bg-teal-950/30 border-b md:border-b-0 md:border-r border-teal-100 dark:border-teal-900/50 p-5 flex flex-col justify-between gap-4 overflow-y-auto">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-800 dark:text-teal-300">
+                    1. Chọn nhóm thói quen
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setNewItem({ ...newItem, category: 'diet' })}
-                    className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                      newItem.category === 'diet'
-                        ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-700 dark:text-emerald-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600'
-                    }`}
+                    onClick={() => setShowAddModal(false)}
+                    className="md:hidden w-7 h-7 rounded-full hover:bg-teal-100/80 flex items-center justify-center text-slate-500 cursor-pointer"
                   >
-                    <Utensils className="w-4 h-4" />
-                    <span>Ăn uống</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewItem({ ...newItem, category: 'workout' })}
-                    className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                      newItem.category === 'workout'
-                        ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-400 text-teal-700 dark:text-teal-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600'
-                    }`}
-                  >
-                    <Dumbbell className="w-4 h-4" />
-                    <span>Tập luyện</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewItem({ ...newItem, category: 'lifestyle' })}
-                    className={`p-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                      newItem.category === 'lifestyle'
-                        ? 'bg-sky-50 dark:bg-sky-950/60 border-sky-400 text-sky-700 dark:text-sky-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600'
-                    }`}
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Sinh hoạt</span>
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Tên thói quen ngắn gọn
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ví dụ: Ăn nhạt chuẩn DASH, Đi bộ 30 phút..."
-                  value={newItem.title}
-                  onChange={(e) => setNewItem({ ...newItem, title: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Hướng dẫn ngắn (tùy chọn)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ví dụ: Giảm muối < 5g/ngày, uống 2L nước..."
-                  value={newItem.detail}
-                  onChange={(e) => setNewItem({ ...newItem, detail: e.target.value })}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                  Lịch thực hiện trong tuần
-                </label>
-                <div className="flex flex-wrap gap-1.5 mb-2">
-                  {SCHEDULE_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => setNewItem({ ...newItem, targetDays: preset.days })}
-                      className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-7 gap-1.5">
-                  {DAY_COLUMNS.map((col) => {
-                    const active = newItem.targetDays.length === 0 || newItem.targetDays.includes(col.dow);
+                <div className="grid grid-cols-3 md:grid-cols-1 gap-1.5">
+                  {[
+                    { id: 'diet', label: 'Ăn uống', Icon: Utensils, desc: 'Dinh dưỡng & nước uống' },
+                    { id: 'workout', label: 'Tập luyện', Icon: Dumbbell, desc: 'Cardio, đi bộ & giãn cơ' },
+                    { id: 'lifestyle', label: 'Sinh hoạt', Icon: Sparkles, desc: 'Giấc ngủ & thói quen tốt' },
+                  ].map((cat) => {
+                    const active = newItem.category === cat.id;
+                    const CatIcon = cat.Icon;
                     return (
                       <button
-                        key={col.dow}
+                        key={cat.id}
                         type="button"
-                        onClick={() => toggleDayInForm(col.dow)}
-                        className={`py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        onClick={() => setNewItem({ ...newItem, category: cat.id })}
+                        className={`w-full px-3 py-2.5 rounded-2xl text-left flex items-center gap-2.5 transition-all cursor-pointer ${
                           active
-                            ? 'bg-teal-600 text-white border-teal-600'
-                            : 'bg-white dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+                            ? 'bg-white dark:bg-slate-800 border border-teal-400 text-teal-900 dark:text-teal-100 shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/60 border border-transparent'
                         }`}
                       >
-                        {col.short}
+                        <CatIcon className={`w-4 h-4 shrink-0 ${active ? 'text-teal-600' : 'text-slate-400'}`} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate">{cat.label}</div>
+                          <div className="hidden md:block text-[10px] text-slate-400 truncate">{cat.desc}</div>
+                        </div>
                       </button>
                     );
                   })}
                 </div>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  {newItem.targetDays.length === 0
-                    ? 'Đang áp dụng cho tất cả các ngày trong tuần.'
-                    : `Áp dụng vào: ${formatTargetDaysLabel(newItem.targetDays)}`}
-                </p>
+
+                {/* Gợi ý mẫu nhanh 1 chạm theo nhóm */}
+                <div className="space-y-2 pt-2 border-t border-teal-100 dark:border-teal-900/50">
+                  <span className="text-[11px] font-bold text-teal-700 dark:text-teal-300 block">
+                    Gợi ý chọn nhanh 1 chạm
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(newItem.category === 'diet'
+                      ? [
+                          { title: 'Uống đủ 2 lít nước lọc', detail: 'Chia đều 4 chai 500ml từ sáng đến tối' },
+                          { title: 'Ăn sáng đủ đạm trước 9h', detail: 'Trứng, yến mạch hoặc sữa hạt' },
+                          { title: 'Giảm trà sữa & đồ ngọt', detail: 'Thay bằng trà không đường hoặc nước lọc' },
+                        ]
+                      : newItem.category === 'workout'
+                      ? [
+                          { title: 'Đi bộ nhanh 30 phút', detail: 'Duy trì nhịp độ đều sau giờ làm' },
+                          { title: 'Giãn cơ cổ vai gáy 10 phút', detail: 'Thực hiện sau mỗi 2 tiếng ngồi máy tính' },
+                          { title: 'Cardio nhẹ 3 buổi/tuần', detail: 'Chạy bộ chậm hoặc đạp xe 25-30 phút' },
+                        ]
+                      : [
+                          { title: 'Ngủ trước 23h00', detail: 'Ngắt điện thoại trước giờ ngủ 30 phút' },
+                          { title: 'Thư giãn mắt 20-20-20', detail: 'Mỗi 20 phút nhìn xa 6m trong 20 giây' },
+                          { title: 'Không ăn khuya sau 21h', detail: 'Giúp tiêu hóa nhẹ nhàng và ngủ sâu hơn' },
+                        ]
+                    ).map((preset) => (
+                      <button
+                        key={preset.title}
+                        type="button"
+                        onClick={() =>
+                          setNewItem({
+                            ...newItem,
+                            title: preset.title,
+                            detail: preset.detail,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-teal-200/80 dark:border-teal-800 text-[11px] font-semibold text-teal-800 dark:text-teal-200 hover:bg-teal-100/60 cursor-pointer transition-colors"
+                      >
+                        + {preset.title}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </aside>
+
+            {/* ─── CỘT PHẢI: THIẾT LẬP MỤC TIÊU & LỊCH TUẦN ─── */}
+            <form onSubmit={handleAddItem} className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4 overflow-y-auto">
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-lg font-extrabold text-slate-900 dark:text-white leading-tight">
+                      Thêm thói quen vào Bảng tuần
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Thiết lập mục tiêu nhỏ dễ duy trì mỗi ngày
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    className="hidden md:flex w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
+                      Tên thói quen ngắn gọn *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Ví dụ: Uống đủ 2L nước, Đi bộ 30 phút..."
+                      value={newItem.title}
+                      onChange={(e) => setNewItem({ ...newItem, title: e.target.value })}
+                      className="w-full px-3.5 py-2 text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
+                      Hướng dẫn thực hiện (tùy chọn)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ví dụ: Giảm muối < 5g/ngày, uống 2L nước..."
+                      value={newItem.detail}
+                      onChange={(e) => setNewItem({ ...newItem, detail: e.target.value })}
+                      className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                    Lịch thực hiện trong tuần
+                  </label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {SCHEDULE_PRESETS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setNewItem({ ...newItem, targetDays: preset.days })}
+                        className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-7 gap-1.5">
+                    {DAY_COLUMNS.map((col) => {
+                      const active = newItem.targetDays.length === 0 || newItem.targetDays.includes(col.dow);
+                      return (
+                        <button
+                          key={col.dow}
+                          type="button"
+                          onClick={() => toggleDayInForm(col.dow)}
+                          className={`py-2 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-teal-600 text-white border-teal-600'
+                              : 'bg-white dark:bg-slate-800 text-slate-400 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {col.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-slate-400 mt-1.5">
+                    {newItem.targetDays.length === 0
+                      ? 'Đang áp dụng cho tất cả các ngày trong tuần.'
+                      : `Áp dụng vào: ${formatTargetDaysLabel(newItem.targetDays)}`}
+                  </p>
+                </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+                  className="px-4 py-2 text-xs font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
                 >
-                  Hủy
+                  Hủy bỏ
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white rounded-xl shadow-xs cursor-pointer"
+                  className="px-5 py-2 text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white rounded-xl shadow-md shadow-teal-600/20 cursor-pointer"
                 >
-                  Lưu mục mới
+                  Lưu vào Bảng tuần
                 </button>
               </div>
             </form>

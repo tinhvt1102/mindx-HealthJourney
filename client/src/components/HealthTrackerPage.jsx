@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Activity,
   Heart,
@@ -35,6 +35,7 @@ import { healthRecordService } from '../services/api';
 import HealthRecordModal from './HealthRecordModal';
 import HealthAlertBadge from './HealthAlertBadge';
 import AiSummaryCard from './AiSummaryCard';
+import { useLanguage } from '../context/LanguageContext';
 
 const METRICS_META = {
   BLOOD_PRESSURE: {
@@ -105,6 +106,7 @@ const METRICS_META = {
  * Trang Nhật ký & Biểu đồ lịch sử chỉ số sức khỏe (SCRUM-24 & SCRUM-28)
  */
 export default function HealthTrackerPage({ currentUser, onOpenLogModal }) {
+  const { lang } = useLanguage();
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedMetric, setSelectedMetric] = useState('BLOOD_PRESSURE');
@@ -282,10 +284,12 @@ export default function HealthTrackerPage({ currentUser, onOpenLogModal }) {
           </div>
           <div>
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-              Nhật ký & Chỉ số sức khỏe
+              {lang === 'en' ? 'Health Log & Metrics' : 'Nhật ký & Chỉ số sức khỏe'}
             </h1>
             <p className="text-sm text-slate-600 mt-1 leading-relaxed max-w-2xl">
-              Theo dõi diễn biến thể trạng, xem biểu đồ lịch sử và ghi nhận kết quả đo hàng ngày để phát hiện sớm các dấu hiệu bất thường.
+              {lang === 'en'
+                ? 'Track body trends, explore historical charts and log daily measurements to spot anomalies early.'
+                : 'Theo dõi diễn biến thể trạng, xem biểu đồ lịch sử và ghi nhận kết quả đo hàng ngày để phát hiện sớm các dấu hiệu bất thường.'}
             </p>
           </div>
         </div>
@@ -340,7 +344,7 @@ export default function HealthTrackerPage({ currentUser, onOpenLogModal }) {
           const latest = latestByMetric[key];
           const isSelected = selectedMetric === key;
 
-          let displayVal = 'Chưa đo';
+          let displayVal = lang === 'en' ? 'No data' : 'Chưa đo';
           if (latest) {
             if (key === 'BLOOD_PRESSURE') {
               displayVal = `${latest.systolic}/${latest.diastolic}`;
@@ -362,7 +366,21 @@ export default function HealthTrackerPage({ currentUser, onOpenLogModal }) {
               }`}
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-bold text-slate-700">{meta.label}</span>
+                <span className="text-xs font-bold text-slate-700">
+                  {lang === 'en'
+                    ? key === 'BLOOD_PRESSURE'
+                      ? 'Blood Pressure'
+                      : key === 'HEART_RATE'
+                      ? 'Heart Rate'
+                      : key === 'BLOOD_SUGAR'
+                      ? 'Blood Sugar'
+                      : key === 'WEIGHT'
+                      ? 'Weight'
+                      : key === 'TEMPERATURE'
+                      ? 'Temperature'
+                      : 'SpO2'
+                    : meta.label}
+                </span>
                 <div className={`w-7 h-7 rounded-xl ${meta.bgColor} ${meta.textColor} flex items-center justify-center`}>
                   <Icon className="w-3.5 h-3.5" />
                 </div>

@@ -16,6 +16,12 @@ const familyMemberSchema = new mongoose.Schema(
       },
       default: 'MEMBER',
     },
+    nickname: {
+      type: String,
+      trim: true,
+      maxlength: [60, 'Tên hiển thị trong nhóm tối đa 60 ký tự'],
+      default: '',
+    },
     joinedAt: {
       type: Date,
       default: Date.now,
