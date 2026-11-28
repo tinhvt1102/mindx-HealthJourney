@@ -35,7 +35,83 @@ const createTransporter = () => {
  * @param {string} toEmail - Địa chỉ email người nhận
  * @param {string} otpCode - Mã OTP 6 chữ số
  */
+const sendViaHttpsProvider = async ({ toEmail, subject, html }) => {
+  if (process.env.BREVO_API_KEY) {
+    const senderEmail = process.env.EMAIL_FROM || process.env.EMAIL_USER || 'noreply@healthjourney.app';
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': process.env.BREVO_API_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: 'HealthJourney', email: senderEmail },
+        to: [{ email: toEmail }],
+        subject,
+        htmlContent: html,
+      }),
+    });
+    if (!res.ok) throw new Error(`Brevo API ${res.status}: ${await res.text()}`);
+    return { success: true, mode: 'brevo' };
+  }
+
+  if (process.env.RESEND_API_KEY) {
+    const fromEmail = process.env.RESEND_FROM || 'HealthJourney <onboarding@resend.dev>';
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: fromEmail,
+        to: [toEmail],
+        subject,
+        html,
+      }),
+    });
+    if (!res.ok) throw new Error(`Resend API ${res.status}: ${await res.text()}`);
+    return { success: true, mode: 'resend' };
+  }
+
+  return null;
+};
+
 export const sendOtpEmail = async (toEmail, otpCode) => {
+  const subject = `[HealthJourney] Mã xác thực OTP của bạn: ${otpCode}`;
+  const html = `
+      <div style="font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; max-width: 500px; margin: auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 16px; background: #ffffff;">
+        <div style="text-align: center; margin-bottom: 20px;">
+          <h2 style="color: #0d9488; margin: 0;">HealthJourney</h2>
+          <p style="color: #64748b; font-size: 13px; margin: 4px 0 0 0;">Đồng hành cùng sức khỏe gia đình</p>
+        </div>
+        <p style="color: #334155; font-size: 15px;">Xin chào,</p>
+        <p style="color: #475569; font-size: 14px; line-height: 1.6;">
+          Bạn vừa yêu cầu đăng ký tài khoản trên nền tảng <strong>HealthJourney</strong>. Vui lòng nhập mã OTP dưới đây để hoàn tất xác thực:
+        </p>
+        <div style="text-align: center; margin: 24px 0;">
+          <span style="display: inline-block; font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #0d9488; background: #f0fdfa; padding: 12px 28px; border-radius: 12px; border: 1px dashed #14b8a6;">
+            ${otpCode}
+          </span>
+        </div>
+        <p style="color: #64748b; font-size: 13px;">Mã xác thực có hiệu lực trong vòng <strong>10 phút</strong>. Tuyệt đối không chia sẻ mã này cho bất kỳ ai.</p>
+        <hr style="border: none; border-top: 1px solid #f1f5f9; margin: 24px 0;" />
+        <p style="color: #94a3b8; font-size: 11px; text-align: center;">© 2026 HealthJourney. Bảo vệ sức khỏe gia đình vẹn tròn.</p>
+      </div>
+    `;
+
+  if (process.env.NODE_ENV !== 'test') {
+    try {
+      const apiRes = await sendViaHttpsProvider({ toEmail, subject, html });
+      if (apiRes) {
+        console.log(`[Email Sent via ${apiRes.mode}] OTP tới: ${toEmail}`);
+        return apiRes;
+      }
+    } catch (apiErr) {
+      console.error('[HTTPS Email Error]:', apiErr.message);
+    }
+  }
+
   const transporter = createTransporter();
 
   // CHẾ ĐỘ DEV / TEST FALLBACK: In ra Terminal
