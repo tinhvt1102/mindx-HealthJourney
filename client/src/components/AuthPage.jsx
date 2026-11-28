@@ -30,6 +30,7 @@ export default function AuthPage({ onLoginSuccess }) {
   const [otpCode, setOtpCode] = useState('');
   const [countdown, setCountdown] = useState(60);
   const [canResend, setCanResend] = useState(false);
+  const [isForgotOpen, setIsForgotOpen] = useState(false);
 
   // Form states
   const [fullName, setFullName] = useState('');
@@ -405,9 +406,13 @@ export default function AuthPage({ onLoginSuccess }) {
                         Mật khẩu
                       </label>
                       {isLogin && (
-                        <a href="#forgot" className="text-xs font-medium text-teal-600 hover:text-teal-700">
+                        <button
+                          type="button"
+                          onClick={() => setIsForgotOpen(true)}
+                          className="text-xs font-medium text-teal-600 hover:text-teal-700 cursor-pointer"
+                        >
                           Quên mật khẩu?
-                        </a>
+                        </button>
                       )}
                     </div>
                     <div className="relative">
@@ -501,6 +506,28 @@ export default function AuthPage({ onLoginSuccess }) {
         </div>
 
       </div>
+
+      {/* Modal Hướng dẫn Quên mật khẩu */}
+      {isForgotOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100">
+            <div className="w-11 h-11 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mb-3">
+              <KeyRound className="w-5 h-5" />
+            </div>
+            <h3 className="text-lg font-bold text-slate-900">Hỗ trợ khôi phục mật khẩu</h3>
+            <p className="text-sm text-slate-500 mt-1.5 leading-relaxed">
+              Để bảo vệ quyền riêng tư dữ liệu y tế, tài khoản cần xác thực email chính chủ khi đặt lại mật khẩu. Vui lòng liên hệ quản trị viên hệ thống hoặc sử dụng email đã đăng ký để được cấp lại quyền truy cập.
+            </p>
+            <button
+              type="button"
+              onClick={() => setIsForgotOpen(false)}
+              className="mt-5 w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Đã hiểu, quay lại đăng nhập
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

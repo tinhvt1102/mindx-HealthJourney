@@ -4,7 +4,12 @@ import { Family } from '../models/Family.js';
 import { SharingPolicy } from '../models/SharingPolicy.js';
 import { AISummaryCache } from '../models/AISummaryCache.js';
 import { User } from '../models/User.js';
-import { generateHealthSummary, computeMetricsHash, MANDATORY_DISCLAIMER } from '../services/ai.service.js';
+import {
+  generateHealthSummary,
+  evaluateLifestyleHabits,
+  computeMetricsHash,
+  MANDATORY_DISCLAIMER,
+} from '../services/ai.service.js';
 
 /**
  * Lấy ngày hôm nay theo UTC, định dạng YYYY-MM-DD
@@ -186,6 +191,52 @@ export const summarizeTrends = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Lỗi server khi phân tích xu hướng sức khỏe bằng AI',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * @desc    Đánh giá thói quen ăn uống, sinh hoạt, luyện tập không cần chỉ số y tế
+ * @route   POST /api/ai/evaluate-habits
+ * @access  Private
+ */
+export const evaluateHabits = async (req, res) => {
+  try {
+    const userId = req.user._id || req.user.id;
+    const { dietHabit = '', lifestyleHabit = '', workoutHabit = '' } = req.body || {};
+
+    if (!dietHabit.trim() && !lifestyleHabit.trim() && !workoutHabit.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Vui lòng nhập hoặc chọn ít nhất 1 thói quen ăn uống, sinh hoạt hoặc luyện tập để AI phân tích.',
+      });
+    }
+
+    const ownerName = req.user.fullName || req.user.name || 'bạn';
+    // Tùy chọn tham chiếu thêm chỉ số gần nhất nếu người dùng từng đo (0 bản ghi vẫn chạy bình thường)
+    const recentRecords = await HealthRecord.find({ userId })
+      .sort({ recordedAt: -1 })
+      .limit(4)
+      .lean();
+
+    const evaluation = await evaluateLifestyleHabits({
+      dietHabit: dietHabit.trim(),
+      lifestyleHabit: lifestyleHabit.trim(),
+      workoutHabit: workoutHabit.trim(),
+      ownerName,
+      recentRecords,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: evaluation,
+    });
+  } catch (error) {
+    console.error('[AI Controller] Lỗi khi đánh giá thói quen AI:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Lỗi server khi đánh giá thói quen lối sống',
       error: error.message,
     });
   }

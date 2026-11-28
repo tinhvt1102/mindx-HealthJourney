@@ -26,10 +26,14 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      // Chỉ xóa token nếu không phải là route verify-pin công khai
-      if (!error.config?.url?.includes('/shares/') || !error.config?.url?.includes('/verify-pin')) {
+      const url = error.config?.url || '';
+      const isPublicAuthAction = url.includes('/auth/login') || (url.includes('/shares/') && url.includes('/verify-pin'));
+      if (!isPublicAuthAction) {
         localStorage.removeItem('health_token');
         localStorage.removeItem('health_user');
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('health:unauthorized'));
+        }
       }
     }
     return Promise.reject(error);
@@ -191,6 +195,10 @@ export const aiService = {
     const res = await api.post('/ai/summarize-trends', payload);
     return res.data;
   },
+  evaluateHabits: async (data) => {
+    const res = await api.post('/ai/evaluate-habits', data);
+    return res.data;
+  },
 };
 
 // Sprint 5: Notifications & Critical Alerts (SCRUM-63)
@@ -285,6 +293,14 @@ export const habitService = {
   },
   toggleHabit: async (data) => {
     const res = await api.post('/habits/log', data);
+    return res.data;
+  },
+  completeToday: async (data) => {
+    const res = await api.post('/habits/complete-today', data);
+    return res.data;
+  },
+  getFamilyProgress: async (date) => {
+    const res = await api.get('/habits/family-progress', { params: { date } });
     return res.data;
   },
   syncFromAi: async (data) => {

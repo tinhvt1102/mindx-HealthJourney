@@ -12,6 +12,7 @@ import {
   PanelLeftOpen,
   X,
   CalendarCheck,
+  Plus,
 } from 'lucide-react';
 
 const MAIN_NAV_ITEMS = [
@@ -101,6 +102,7 @@ function SidebarPanel({
   currentTab,
   onSelectTab,
   onOpenDoctorShare,
+  onOpenQuickLog,
   onLogout,
   currentUser,
   isCollapsed,
@@ -173,6 +175,33 @@ function SidebarPanel({
         />
       </nav>
 
+      {/* Thẻ nhắc nhở nhanh gọn ở đáy Sidebar (giống Support Box trong mẫu Clinical) */}
+      {!effectiveCollapsed && onOpenQuickLog && (
+        <div className="mx-3 mb-3 p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+              <Heart className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-slate-800 dark:text-white truncate">
+                Theo dõi mỗi ngày
+              </div>
+              <div className="text-[11px] text-slate-400 truncate">
+                Cập nhật chỉ số kịp thời
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenQuickLog}
+            className="w-full py-1.5 px-3 rounded-xl bg-white dark:bg-slate-900 border border-teal-200/80 dark:border-teal-800 text-teal-700 dark:text-teal-300 text-xs font-bold hover:bg-teal-50 dark:hover:bg-teal-950/50 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Ghi chỉ số nhanh</span>
+          </button>
+        </div>
+      )}
+
       {/* Chân Sidebar: Thông tin người dùng & Nút đăng xuất */}
       <div className="p-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
         <button
@@ -229,6 +258,7 @@ export default function Sidebar({
   currentTab,
   onSelectTab,
   onOpenDoctorShare,
+  onOpenQuickLog,
   onLogout,
   currentUser,
   isCollapsed,
@@ -267,6 +297,7 @@ export default function Sidebar({
           currentTab={currentTab}
           onSelectTab={onSelectTab}
           onOpenDoctorShare={onOpenDoctorShare}
+          onOpenQuickLog={onOpenQuickLog}
           onLogout={onLogout}
           currentUser={currentUser}
           isCollapsed={isCollapsed}
@@ -302,6 +333,10 @@ export default function Sidebar({
               currentTab={currentTab}
               onSelectTab={handleSelectAndClose}
               onOpenDoctorShare={handleDoctorShareAndClose}
+              onOpenQuickLog={() => {
+                onCloseMobile();
+                if (onOpenQuickLog) onOpenQuickLog();
+              }}
               onLogout={() => {
                 onCloseMobile();
                 onLogout();
