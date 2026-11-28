@@ -5,6 +5,7 @@ import { FamilyInvitation } from '../models/FamilyInvitation.js';
 import { User } from '../models/User.js';
 import { Notification } from '../models/Notification.js';
 import { HEALTH_METRIC_TYPES } from '../models/HealthRecord.js';
+import { uploadImageBufferToAvatarUrl } from './upload.controller.js';
 
 /**
  * @desc    Tạo nhóm gia đình mới (Jira SCRUM-32 / SCRUM-34: Người tạo nhóm tự động là Family Admin)
@@ -593,6 +594,250 @@ export const nudgeFamilyMember = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'Lỗi server khi gửi lời nhắc cho thành viên',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * Helper tải Family đã populate đầy đủ thông tin thành viên
+ */
+const loadPopulatedFamily = (familyId) =>
+  Family.findById(familyId)
+    .populate('createdBy', 'name fullName email avatar avatarUrl')
+    .populate(
+      'members.userId',
+      'name fullName email avatar avatarUrl isDependent managedBy relationship heightCm weightKg gender birthDate'
+    );
+
+/**
+ * @desc    Cập nhật tên gọi trong nhóm (nickname), vai trò (ADMIN/MEMBER) và mối quan hệ của thành viên
+ * @route   PUT /api/families/:id/members/:memberId
+ * @access  Private (Admin, chính thành viên đó, hoặc người chăm sóc hồ sơ phụ thuộc)
+ */
+export const updateFamilyMember = async (req, res) => {
+  try {
+    const { id, memberId } = req.params;
+    const { role, nickname, relationship } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(memberId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'ID nhóm hoặc ID thành viên không hợp lệ',
+      });
+    }
+
+    const family = await Family.findById(id);
+    if (!family) {
+      return res.status(404).json({
+        success: false,
+        message: 'Không tìm thấy nhóm gia đình',
+      });
+    }
+
+    const currentUserId = req.user._id.toString();
+    const callerEntry = family.members.find(
+      (m) => m.userId?.toString() === currentUserId || m.userId?._id?.toString() === currentUserId
+    );
+    if (!callerEntry) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bạn không phải là thành viên của nhóm gia đình này',
+      });
+    }
+
+    const memberEntry = family.members.find(
+      (m) => m.userId?.toString() === memberId || m.userId?._id?.toString() === memberId
+    );
+    if (!memberEntry) {
+      return res.status(404).json({
+        success: false,
+        message: 'Thành viên không tồn tại trong nhóm gia đình',
+      });
+    }
+
+    const targetUser = await User.findById(memberId);
+    if (!targetUser) {
+      return res.status(404).json({
+        success: false,
+        message: 'Không tìm thấy tài khoản thành viên',
+      });
+    }
+
+    const isAdmin = callerEntry.role === 'ADMIN' || family.createdBy?.toString() === currentUserId;
+    const isSelf = currentUserId === memberId;
+    const isCaregiver =
+      Boolean(targetUser.isDependent) && targetUser.managedBy?.toString() === currentUserId;
+
+    if (!isAdmin && !isSelf && !isCaregiver) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bạn không có quyền chỉnh sửa thành viên này',
+      });
+    }
+
+    let userDirty = false;
+
+    // 1. Phân quyền vai trò trong nhóm (ADMIN / MEMBER)
+    if (role !== undefined && role !== memberEntry.role) {
+      if (!isAdmin) {
+        return res.status(403).json({
+          success: false,
+          message: 'Chỉ Trưởng nhóm (Admin) mới có quyền thay đổi vai trò thành viên',
+        });
+      }
+      if (memberEntry.role === 'DEPENDENT' || targetUser.isDependent) {
+        return res.status(400).json({
+          success: false,
+          message: 'Không thể thay đổi vai trò tài khoản cho hồ sơ phụ thuộc',
+        });
+      }
+      if (!['ADMIN', 'MEMBER'].includes(role)) {
+        return res.status(400).json({
+          success: false,
+          message: 'Vai trò chỉ có thể là ADMIN hoặc MEMBER',
+        });
+      }
+      if (family.createdBy?.toString() === memberId && role !== 'ADMIN') {
+        return res.status(400).json({
+          success: false,
+          message: 'Không thể hạ quyền người sáng lập nhóm gia đình',
+        });
+      }
+      memberEntry.role = role;
+    }
+
+    // 2. Đặt tên / biệt danh hiển thị trong nhóm gia đình
+    if (nickname !== undefined) {
+      if (typeof nickname !== 'string' || nickname.trim().length > 60) {
+        return res.status(400).json({
+          success: false,
+          message: 'Tên hiển thị trong nhóm tối đa 60 ký tự',
+        });
+      }
+      const cleanName = nickname.trim();
+      memberEntry.nickname = cleanName;
+
+      if (targetUser.isDependent && cleanName.length >= 2) {
+        targetUser.fullName = cleanName;
+        targetUser.name = cleanName;
+        userDirty = true;
+      }
+    }
+
+    // 3. Mối quan hệ cho hồ sơ phụ thuộc
+    if (relationship !== undefined && targetUser.isDependent && (isAdmin || isCaregiver)) {
+      targetUser.relationship = String(relationship).trim().slice(0, 40) || 'Người thân';
+      userDirty = true;
+    }
+
+    if (userDirty) {
+      await targetUser.save();
+    }
+    await family.save();
+
+    const populatedFamily = await loadPopulatedFamily(family._id);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Đã cập nhật thông tin thành viên trong nhóm',
+      family: populatedFamily,
+    });
+  } catch (error) {
+    console.error('Error updating family member:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Lỗi server khi cập nhật thành viên',
+      error: error.message,
+    });
+  }
+};
+
+/**
+ * @desc    Cập nhật ảnh đại diện cho thành viên trong nhóm gia đình (bản thân, hồ sơ phụ thuộc hoặc do Admin quản lý)
+ * @route   POST /api/families/:id/members/:memberId/avatar
+ * @access  Private
+ */
+export const uploadMemberAvatar = async (req, res) => {
+  try {
+    const { id, memberId } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(memberId)) {
+      return res.status(400).json({
+        success: false,
+        message: 'ID nhóm hoặc ID thành viên không hợp lệ',
+      });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'Vui lòng chọn 1 file hình ảnh để cập nhật ảnh đại diện',
+      });
+    }
+
+    const family = await Family.findById(id);
+    if (!family) {
+      return res.status(404).json({
+        success: false,
+        message: 'Không tìm thấy nhóm gia đình',
+      });
+    }
+
+    const currentUserId = req.user._id.toString();
+    const callerEntry = family.members.find(
+      (m) => m.userId?.toString() === currentUserId || m.userId?._id?.toString() === currentUserId
+    );
+    const memberEntry = family.members.find(
+      (m) => m.userId?.toString() === memberId || m.userId?._id?.toString() === memberId
+    );
+
+    if (!callerEntry || !memberEntry) {
+      return res.status(404).json({
+        success: false,
+        message: 'Không tìm thấy thành viên trong nhóm gia đình này',
+      });
+    }
+
+    const targetUser = await User.findById(memberId);
+    if (!targetUser) {
+      return res.status(404).json({
+        success: false,
+        message: 'Không tìm thấy tài khoản thành viên',
+      });
+    }
+
+    const isAdmin = callerEntry.role === 'ADMIN' || family.createdBy?.toString() === currentUserId;
+    const isSelf = currentUserId === memberId;
+    const isCaregiver =
+      Boolean(targetUser.isDependent) && targetUser.managedBy?.toString() === currentUserId;
+
+    if (!isAdmin && !isSelf && !isCaregiver) {
+      return res.status(403).json({
+        success: false,
+        message: 'Bạn không có quyền đổi ảnh đại diện cho thành viên này',
+      });
+    }
+
+    const avatarUrl = await uploadImageBufferToAvatarUrl(req.file);
+    targetUser.avatar = avatarUrl;
+    targetUser.avatarUrl = avatarUrl;
+    await targetUser.save();
+
+    const populatedFamily = await loadPopulatedFamily(family._id);
+
+    return res.status(200).json({
+      success: true,
+      message: 'Cập nhật ảnh đại diện thành viên thành công',
+      avatarUrl,
+      user: targetUser,
+      family: populatedFamily,
+    });
+  } catch (error) {
+    console.error('Error uploading member avatar:', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Lỗi server khi cập nhật ảnh đại diện thành viên',
       error: error.message,
     });
   }

@@ -13,8 +13,46 @@ import {
   AlertCircle
 } from 'lucide-react';
 import { reminderService } from '../services/api';
+import { useLanguage } from '../context/LanguageContext';
+
+const REMINDER_TEMPLATES = [
+  {
+    type: 'MEDICATION',
+    title: 'Uống thuốc huyết áp sáng',
+    time: '07:00',
+    dosage: '1 viên sau ăn',
+  },
+  {
+    type: 'MEASUREMENT',
+    title: 'Đo huyết áp & nhịp tim',
+    time: '07:30',
+    dosage: 'Nghỉ ngơi 5 phút trước đo',
+  },
+  {
+    type: 'MEASUREMENT',
+    title: 'Đo đường huyết lúc đói',
+    time: '06:30',
+    dosage: 'Trước bữa ăn sáng',
+  },
+  {
+    type: 'MEDICATION',
+    title: 'Bổ sung vitamin / khoáng chất',
+    time: '12:00',
+    dosage: '1 viên sau ăn trưa',
+  },
+];
+
+const QUICK_TIMES = [
+  { label: '07:00', sub: 'Sáng' },
+  { label: '12:00', sub: 'Trưa' },
+  { label: '18:00', sub: 'Chiều' },
+  { label: '21:00', sub: 'Tối' },
+];
+
+const DOSAGE_CHIPS = ['1 viên sau ăn', '1 viên trước ăn', 'Đo khi nghỉ 5p', 'Uống với nước ấm'];
 
 export default function RemindersWidget({ onRecordLogged }) {
+  const { lang } = useLanguage();
   const [reminders, setReminders] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -247,123 +285,237 @@ export default function RemindersWidget({ onRecordLogged }) {
         )}
       </div>
 
-      {/* Modal Thêm Lịch Nhắc */}
+      {/* Modal Thêm Lịch Nhắc (Split Studio 2 Cột — Clinical Teal) */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="bg-white dark:bg-slate-800 rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-700 relative">
-            <button
-              type="button"
-              onClick={() => setIsModalOpen(false)}
-              className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-full"
-            >
-              <X className="w-5 h-5" />
-            </button>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 backdrop-blur-xs animate-in fade-in duration-200"
+          onClick={() => setIsModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden grid grid-cols-1 md:grid-cols-12 max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* ─── CỘT TRÁI: CHỌN LOẠI & MẪU NHẮC NHANH ─── */}
+            <aside className="md:col-span-5 bg-teal-50/75 dark:bg-teal-950/30 border-b md:border-b-0 md:border-r border-teal-100 dark:border-teal-900/50 p-5 flex flex-col justify-between gap-4 overflow-y-auto">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-teal-800 dark:text-teal-300">
+                    {lang === 'en' ? 'Reminder Type' : 'Loại nhắc nhở'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="md:hidden w-7 h-7 rounded-full hover:bg-teal-100/80 flex items-center justify-center text-slate-500 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
 
-            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1">
-              Thêm Lịch Nhắc Mới
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Nhắc uống thuốc hoặc đo huyết áp, đường huyết đúng giờ
-            </p>
-
-            {error && (
-              <div className="p-3 mb-4 rounded-xl bg-rose-50 text-rose-700 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Loại nhắc nhở
-                </label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 md:grid-cols-1 gap-1.5">
                   <button
                     type="button"
                     onClick={() => setFormData({ ...formData, type: 'MEDICATION' })}
-                    className={`py-2 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-2 transition-all ${
+                    className={`w-full px-3 py-2.5 rounded-2xl text-left text-xs font-bold flex items-center gap-2.5 transition-all cursor-pointer ${
                       formData.type === 'MEDICATION'
-                        ? 'border-teal-600 bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 hover:bg-slate-50'
+                        ? 'bg-white dark:bg-slate-800 border border-teal-400 text-teal-800 dark:text-teal-200 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/60 border border-transparent'
                     }`}
                   >
-                    <Pill className="w-4 h-4" /> Uống thuốc
+                    <Pill className="w-4 h-4 text-teal-600 shrink-0" />
+                    <span>{lang === 'en' ? 'Daily Medication' : 'Uống thuốc định kỳ'}</span>
                   </button>
+
                   <button
                     type="button"
                     onClick={() => setFormData({ ...formData, type: 'MEASUREMENT' })}
-                    className={`py-2 px-3 rounded-xl text-xs font-semibold border flex items-center justify-center gap-2 transition-all ${
+                    className={`w-full px-3 py-2.5 rounded-2xl text-left text-xs font-bold flex items-center gap-2.5 transition-all cursor-pointer ${
                       formData.type === 'MEASUREMENT'
-                        ? 'border-teal-600 bg-teal-50 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-600 hover:bg-slate-50'
+                        ? 'bg-white dark:bg-slate-800 border border-teal-400 text-teal-800 dark:text-teal-200 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-800/60 border border-transparent'
                     }`}
                   >
-                    <Activity className="w-4 h-4" /> Đo chỉ số
+                    <Activity className="w-4 h-4 text-teal-600 shrink-0" />
+                    <span>{lang === 'en' ? 'Measure Health Metric' : 'Đo chỉ số sức khỏe'}</span>
                   </button>
+                </div>
+
+                <div className="space-y-2 pt-2 border-t border-teal-100 dark:border-teal-900/50">
+                  <span className="text-[11px] font-bold text-teal-700 dark:text-teal-300 flex items-center gap-1">
+                    <Sparkles className="w-3.5 h-3.5" />
+                    {lang === 'en' ? '1-Tap Templates' : 'Mẫu nhắc có sẵn'}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {REMINDER_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.title}
+                        type="button"
+                        onClick={() =>
+                          setFormData({
+                            ...formData,
+                            type: tpl.type,
+                            title: tpl.title,
+                            time: tpl.time,
+                            dosage: tpl.dosage,
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-900 border border-teal-200/80 dark:border-teal-800 text-[11px] font-semibold text-teal-800 dark:text-teal-200 hover:bg-teal-100/60 cursor-pointer transition-colors"
+                      >
+                        + {tpl.title}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  {formData.type === 'MEDICATION' ? 'Tên thuốc & Hàm lượng' : 'Tên chỉ số cần đo'}
-                </label>
-                <input
-                  type="text"
-                  placeholder={
-                    formData.type === 'MEDICATION'
-                      ? 'Ví dụ: Amlodipine 5mg, Panadol...'
-                      : 'Ví dụ: Đo huyết áp sáng, Đo đường huyết đói...'
-                  }
-                  value={formData.title}
-                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 focus:outline-teal-500"
-                  required
-                />
+              <div className="hidden md:block p-3 rounded-2xl bg-white/85 dark:bg-slate-900/80 border border-teal-100 dark:border-teal-900/60 text-[11px] text-slate-600 dark:text-slate-300">
+                <strong className="text-teal-700 dark:text-teal-300 block mb-0.5">
+                  {lang === 'en' ? 'Daily Adherence' : 'Theo dõi tuân thủ'}
+                </strong>
+                {lang === 'en'
+                  ? 'Check off your reminders right on the Overview dashboard.'
+                  : 'Mục nhắc sẽ hiển thị ngay trên trang Tổng quan để bạn tick hoàn thành mỗi ngày.'}
               </div>
+            </aside>
 
-              <div className="grid grid-cols-2 gap-3">
+            {/* ─── CỘT PHẢI: THIẾT LẬP LỊCH NHẮC ─── */}
+            <form onSubmit={handleSubmit} className="md:col-span-7 p-5 sm:p-6 flex flex-col justify-between gap-4 overflow-y-auto">
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-lg font-extrabold text-slate-900 dark:text-white leading-tight">
+                      {lang === 'en' ? 'Create New Reminder' : 'Tạo Lịch Nhắc Mới'}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {lang === 'en'
+                        ? 'Stay on track with meds & daily measurements'
+                        : 'Nhắc đúng giờ mỗi ngày để không bỏ lỡ liều'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(false)}
+                    className="hidden md:flex w-8 h-8 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 items-center justify-center text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {error && (
+                  <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-200 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                )}
+
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Giờ nhắc
+                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">
+                    {formData.type === 'MEDICATION'
+                      ? lang === 'en'
+                        ? 'Medication Name & Dose *'
+                        : 'Tên thuốc & Hàm lượng *'
+                      : lang === 'en'
+                      ? 'Measurement Name *'
+                      : 'Tên chỉ số cần đo *'}
                   </label>
                   <input
-                    type="time"
-                    value={formData.time}
-                    onChange={(e) => setFormData({ ...formData, time: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 focus:outline-teal-500"
+                    type="text"
+                    placeholder={
+                      formData.type === 'MEDICATION'
+                        ? 'Ví dụ: Amlodipine 5mg, Vitamin D3...'
+                        : 'Ví dụ: Đo huyết áp buổi sáng...'
+                    }
+                    value={formData.title}
+                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
                     required
                   />
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Liều lượng / Cách dùng
+                <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                      {lang === 'en' ? 'Quick Time Select' : 'Chọn nhanh khung giờ'}
+                    </span>
+                    <input
+                      type="time"
+                      value={formData.time}
+                      onChange={(e) => setFormData({ ...formData, time: e.target.value })}
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-extrabold text-teal-700 dark:text-teal-300 outline-none"
+                      required
+                    />
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {QUICK_TIMES.map((qt) => {
+                      const active = formData.time === qt.label;
+                      return (
+                        <button
+                          key={qt.label}
+                          type="button"
+                          onClick={() => setFormData({ ...formData, time: qt.label })}
+                          className={`py-2 px-1.5 rounded-xl text-center text-xs font-bold border transition-all cursor-pointer ${
+                            active
+                              ? 'bg-teal-600 text-white border-teal-600 shadow-2xs'
+                              : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-teal-400'
+                          }`}
+                        >
+                          <div>{qt.label}</div>
+                          <div className={`text-[10px] ${active ? 'text-teal-100' : 'text-slate-400'}`}>{qt.sub}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                    {lang === 'en' ? 'Dosage / Instructions' : 'Liều lượng / Cách dùng'}
                   </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DOSAGE_CHIPS.map((chip) => (
+                      <button
+                        key={chip}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, dosage: chip })}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer transition-all ${
+                          formData.dosage === chip
+                            ? 'bg-teal-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+                        }`}
+                      >
+                        {formData.dosage === chip ? `✓ ${chip}` : `+ ${chip}`}
+                      </button>
+                    ))}
+                  </div>
                   <input
                     type="text"
-                    placeholder="Ví dụ: 1 viên sau ăn"
+                    placeholder="Ví dụ: 1 viên sau ăn sáng"
                     value={formData.dosage}
                     onChange={(e) => setFormData({ ...formData, dosage: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 focus:outline-teal-500"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:outline-none focus:border-teal-500"
                   />
                 </div>
               </div>
 
-              <div className="flex gap-2 pt-2">
+              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
+                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                 >
-                  Hủy
+                  {lang === 'en' ? 'Cancel' : 'Hủy bỏ'}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-md shadow-teal-600/30 disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-md shadow-teal-600/20 disabled:opacity-50 cursor-pointer"
                 >
-                  {submitting ? 'Đang tạo...' : 'Lưu lịch nhắc'}
+                  {submitting
+                    ? lang === 'en'
+                      ? 'Saving...'
+                      : 'Đang tạo...'
+                    : lang === 'en'
+                    ? 'Save Reminder'
+                    : 'Lưu lịch nhắc'}
                 </button>
               </div>
             </form>

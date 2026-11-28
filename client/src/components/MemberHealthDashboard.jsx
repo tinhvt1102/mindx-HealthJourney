@@ -182,7 +182,7 @@ export default function MemberHealthDashboard({
       <div className="min-h-[400px] flex flex-col items-center justify-center p-8 bg-white rounded-3xl border border-slate-100 shadow-sm">
         <Loader2 className="w-10 h-10 text-emerald-600 animate-spin mb-4" />
         <p className="text-slate-600 font-medium text-sm">Đang tải bảng điều khiển sức khỏe của người thân...</p>
-        <p className="text-slate-400 text-xs mt-1">Đang áp dụng bộ lọc quyền riêng tư (Default Deny)...</p>
+        <p className="text-slate-400 text-xs mt-1">Đang áp dụng bộ lọc quyền riêng tư...</p>
       </div>
     );
   }
@@ -302,7 +302,7 @@ export default function MemberHealthDashboard({
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
               <span>
-                Dữ liệu được lọc theo <strong>Chính sách quyền riêng tư (Default Deny)</strong> được {targetName} cấp phép.
+                Dữ liệu được lọc theo <strong>Chính sách quyền riêng tư</strong> được {targetName} cấp phép.
               </span>
             </div>
             <span className="font-semibold text-emerald-700">
@@ -491,7 +491,7 @@ export default function MemberHealthDashboard({
                     Không có quyền xem
                   </p>
                   <p className="text-[11px] text-slate-500 max-w-[260px] mx-auto leading-relaxed">
-                    Chỉ số này được bảo vệ bởi Ma trận quyền riêng tư (Default Deny). {targetName} chưa cấp quyền xem cho bạn.
+                    Chỉ số này đang được bảo mật theo cài đặt quyền riêng tư. {targetName} chưa cấp quyền xem cho bạn.
                   </p>
                 </div>
               )}

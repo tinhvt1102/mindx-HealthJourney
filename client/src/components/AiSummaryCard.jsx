@@ -15,6 +15,7 @@ import {
   CalendarCheck,
 } from 'lucide-react';
 import { aiService, habitService } from '../services/api';
+import { useLanguage } from '../context/LanguageContext';
 
 const SECTION_MATCHERS = [
   {
@@ -65,6 +66,7 @@ export default function AiSummaryCard({
   onOpenHabits = null,
   onOpenLifestyleEval = null,
 }) {
+  const { lang } = useLanguage();
   const [loading, setLoading] = useState(false);
   const [summaryData, setSummaryData] = useState(null);
   const [error, setError] = useState(null);
@@ -115,7 +117,7 @@ export default function AiSummaryCard({
           message: data.message,
         });
       } else if (data?.code === 'ACCESS_DENIED') {
-        setError('Bị chặn bởi Privacy Matrix (Default Deny): Thành viên chưa chia sẻ dữ liệu chỉ số cho bạn.');
+        setError('Thành viên chưa cấp quyền chia sẻ dữ liệu chỉ số sức khỏe cho bạn.');
       } else {
         setError(data?.message || 'Có lỗi xảy ra khi tạo tóm tắt AI. Vui lòng thử lại sau.');
       }
@@ -196,13 +198,15 @@ export default function AiSummaryCard({
           </div>
           <div className="min-w-0">
             <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
-              <span>Trợ lý AI Phân tích & Lộ trình Sức khỏe</span>
+              <span>{lang === 'en' ? 'AI Health Assistant & Care Plan' : 'Trợ lý AI Phân tích & Lộ trình Sức khỏe'}</span>
               <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 rounded-full">
                 Gemini Health
               </span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Xu hướng chỉ số & gợi ý ăn uống, tập luyện phù hợp cho {isSelfView ? 'bạn' : memberName}
+              {lang === 'en'
+                ? `Health trends & personalized diet/workout plan for ${isSelfView ? 'you' : memberName}`
+                : `Xu hướng chỉ số & gợi ý ăn uống, tập luyện phù hợp cho ${isSelfView ? 'bạn' : memberName}`}
             </p>
           </div>
         </div>
@@ -232,7 +236,7 @@ export default function AiSummaryCard({
               ) : (
                 <>
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Tạo phân tích AI</span>
+                  <span>{lang === 'en' ? 'Generate AI Analysis' : 'Tạo phân tích AI'}</span>
                 </>
               )}
             </button>
@@ -259,7 +263,15 @@ export default function AiSummaryCard({
         {!loading && !summaryData && !insufficientData && !error && (
           <div className="py-4 text-center">
             <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 max-w-xl mx-auto">
-              Nhấn nút <strong>"Tạo phân tích AI"</strong> để AI đánh giá diễn biến chỉ số sức khỏe, hoặc nhập thói quen ăn uống &amp; sinh hoạt hàng ngày để nhận góp ý mà <strong>không cần đo chỉ số</strong>.
+              {lang === 'en' ? (
+                <>
+                  Click <strong>"Generate AI Analysis"</strong> for health trend insights, or try a habit review with <strong>no health vitals required</strong>.
+                </>
+              ) : (
+                <>
+                  Nhấn nút <strong>"Tạo phân tích AI"</strong> để AI đánh giá diễn biến chỉ số sức khỏe, hoặc nhập thói quen ăn uống &amp; sinh hoạt hàng ngày để nhận góp ý mà <strong>không cần đo chỉ số</strong>.
+                </>
+              )}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2.5">
               <button
@@ -268,7 +280,7 @@ export default function AiSummaryCard({
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-xl transition-all cursor-pointer border border-emerald-200 dark:border-emerald-800 shadow-2xs"
               >
                 <Sparkles className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                <span>Phân tích chỉ số &amp; nhận lộ trình</span>
+                <span>{lang === 'en' ? 'Analyze Vitals & Plan' : 'Phân tích chỉ số & nhận lộ trình'}</span>
               </button>
               {isSelfView && onOpenLifestyleEval && (
                 <button
@@ -277,7 +289,7 @@ export default function AiSummaryCard({
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 rounded-xl transition-all cursor-pointer border border-sky-200 dark:border-sky-800 shadow-2xs"
                 >
                   <Sparkles className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-                  <span>Đánh giá theo thói quen (Không cần chỉ số)</span>
+                  <span>{lang === 'en' ? 'Evaluate by Habits (No Vitals)' : 'Đánh giá theo thói quen (Không cần chỉ số)'}</span>
                 </button>
               )}
             </div>

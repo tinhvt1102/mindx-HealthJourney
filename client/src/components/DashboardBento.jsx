@@ -40,6 +40,7 @@ import {
 } from '../services/api';
 import { evaluateMedicalThreshold, RISK_LEVELS } from '../utils/healthThresholds';
 import AiSummaryCard from './AiSummaryCard';
+import { useLanguage } from '../context/LanguageContext';
 
 const KPI_CONFIG = [
   {
@@ -117,6 +118,7 @@ export default function DashboardBento({
   onOpenDoctorShare,
   onOpenLifestyleEval,
 }) {
+  const { lang, t } = useLanguage();
   const [loading, setLoading] = useState(true);
   const [records, setRecords] = useState([]);
   const [reminders, setReminders] = useState([]);
@@ -312,7 +314,7 @@ export default function DashboardBento({
   const totalBadgesUnlocked = streakData?.totalBadgesUnlocked || 0;
   const totalBadgesAvailable = streakData?.totalBadgesAvailable || 6;
 
-  const formattedToday = new Date().toLocaleDateString('vi-VN', {
+  const formattedToday = new Date().toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
@@ -329,7 +331,7 @@ export default function DashboardBento({
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
             <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Xin chào, {displayName} 👋
+              {t('dash_hello')}, {displayName} 👋
             </h2>
             <button
               type="button"
@@ -338,12 +340,16 @@ export default function DashboardBento({
               title="Xem chuỗi ngày đo & huy hiệu thành tích"
             >
               <Flame className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-              <span>{currentStreak} ngày liên tiếp</span>
+              <span>
+                {currentStreak} {lang === 'en' ? 'day streak' : 'ngày liên tiếp'}
+              </span>
               <span className="text-teal-500 dark:text-teal-400">• {totalBadgesUnlocked}/{totalBadgesAvailable}</span>
             </button>
           </div>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Tổng quan chỉ số sức khỏe, lịch nhắc hàng ngày và kết nối gia đình hôm nay.
+            {lang === 'en'
+              ? 'Overview of your health metrics, daily schedule, and family connections today.'
+              : 'Tổng quan chỉ số sức khỏe, lịch nhắc hàng ngày và kết nối gia đình hôm nay.'}
           </p>
         </div>
 
@@ -391,7 +397,15 @@ export default function DashboardBento({
                     </div>
                     <div className="min-w-0">
                       <span className="text-xs font-medium text-slate-500 dark:text-slate-400 block truncate">
-                        {card.label}
+                        {lang === 'en'
+                          ? card.type === 'BLOOD_PRESSURE'
+                            ? 'Blood Pressure'
+                            : card.type === 'HEART_RATE'
+                            ? 'Heart Rate'
+                            : card.type === 'BLOOD_SUGAR'
+                            ? 'Blood Sugar'
+                            : 'Weight'
+                          : card.label}
                       </span>
                       <div className="flex items-baseline gap-1.5 mt-0.5">
                         <span className="text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
@@ -456,14 +470,14 @@ export default function DashboardBento({
         <div className="lg:col-span-4 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/70 dark:border-slate-800 p-5 card-clinical flex flex-col">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              Nhắc nhở & Việc hôm nay
+              {lang === 'en' ? "Reminders & Today's Tasks" : 'Nhắc nhở & Việc hôm nay'}
             </h3>
             <button
               type="button"
               onClick={() => onNavigateTab('habits')}
               className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:text-teal-700 cursor-pointer"
             >
-              Xem tất cả
+              {lang === 'en' ? 'View all' : 'Xem tất cả'}
             </button>
           </div>
 
@@ -473,17 +487,17 @@ export default function DashboardBento({
                 <CalendarCheck className="w-5 h-5" />
               </div>
               <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Hôm nay chưa có lịch nhắc hay thói quen
+                {lang === 'en' ? 'No reminders or habits for today' : 'Hôm nay chưa có lịch nhắc hay thói quen'}
               </p>
               <p className="text-[11px] text-slate-400 mt-1 mb-3">
-                Tạo kế hoạch tuần từ AI để tick theo dõi mỗi ngày.
+                {lang === 'en' ? 'Create a weekly plan from AI to track daily.' : 'Tạo kế hoạch tuần từ AI để tick theo dõi mỗi ngày.'}
               </p>
               <button
                 type="button"
                 onClick={() => onNavigateTab('habits')}
                 className="px-3.5 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 text-xs font-bold hover:bg-teal-100 transition-colors cursor-pointer"
               >
-                Mở Kế hoạch tuần
+                {lang === 'en' ? 'Open Weekly Plan' : 'Mở Kế hoạch tuần'}
               </button>
             </div>
           ) : (
@@ -530,7 +544,13 @@ export default function DashboardBento({
                         : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                     }`}
                   >
-                    {item.done ? 'Đã xong' : 'Chờ tick'}
+                    {item.done
+                      ? lang === 'en'
+                        ? 'Done'
+                        : 'Đã xong'
+                      : lang === 'en'
+                      ? 'Pending'
+                      : 'Chưa làm'}
                   </span>
                 </div>
               ))}
@@ -543,7 +563,7 @@ export default function DashboardBento({
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
               <TrendingUp className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span>Xu hướng chỉ số</span>
+              <span>{lang === 'en' ? 'Metric Trends' : 'Xu hướng chỉ số'}</span>
             </h3>
 
             <div className="flex items-center gap-1.5">
@@ -555,7 +575,15 @@ export default function DashboardBento({
               >
                 {METRIC_OPTIONS.map((opt) => (
                   <option key={opt.type} value={opt.type}>
-                    {opt.label}
+                    {lang === 'en'
+                      ? opt.type === 'BLOOD_PRESSURE'
+                        ? 'Blood Pressure'
+                        : opt.type === 'HEART_RATE'
+                        ? 'Heart Rate'
+                        : opt.type === 'BLOOD_SUGAR'
+                        ? 'Blood Sugar'
+                        : 'Weight'
+                      : opt.label}
                   </option>
                 ))}
               </select>
@@ -566,8 +594,8 @@ export default function DashboardBento({
                 aria-label="Chọn khoảng thời gian"
                 className="text-xs font-semibold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg px-2 py-1 focus:outline-none focus:ring-2 focus:ring-teal-500 cursor-pointer"
               >
-                <option value="7">7 ngày</option>
-                <option value="30">30 ngày</option>
+                <option value="7">{lang === 'en' ? '7 days' : '7 ngày'}</option>
+                <option value="30">{lang === 'en' ? '30 days' : '30 ngày'}</option>
               </select>
             </div>
           </div>
@@ -639,23 +667,23 @@ export default function DashboardBento({
           {/* 4 Thống kê tóm tắt đáy biểu đồ */}
           <div className="grid grid-cols-4 gap-2 pt-3 mt-3 border-t border-slate-100 dark:border-slate-800">
             <div>
-              <span className="text-[11px] text-slate-400 block">Tổng đo</span>
+              <span className="text-[11px] text-slate-400 block">{lang === 'en' ? 'Readings' : 'Tổng đo'}</span>
               <span className="text-sm font-extrabold text-slate-900 dark:text-white">{summaryStats.total}</span>
             </div>
             <div>
-              <span className="text-[11px] text-slate-400 block">Ổn định</span>
+              <span className="text-[11px] text-slate-400 block">{lang === 'en' ? 'Normal' : 'Ổn định'}</span>
               <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
                 {summaryStats.normalPct}%
               </span>
             </div>
             <div>
-              <span className="text-[11px] text-slate-400 block">Lưu ý</span>
+              <span className="text-[11px] text-slate-400 block">{lang === 'en' ? 'Alerts' : 'Lưu ý'}</span>
               <span className="text-sm font-extrabold text-amber-600 dark:text-amber-400">
                 {summaryStats.warningCount}
               </span>
             </div>
             <div>
-              <span className="text-[11px] text-slate-400 block">Thói quen</span>
+              <span className="text-[11px] text-slate-400 block">{lang === 'en' ? 'Habits' : 'Thói quen'}</span>
               <span className="text-sm font-extrabold text-teal-600 dark:text-teal-400">
                 {summaryStats.habitPct}%
               </span>
@@ -666,42 +694,42 @@ export default function DashboardBento({
         {/* Cột 3: Quick Actions */}
         <div className="lg:col-span-3 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/70 dark:border-slate-800 p-5 card-clinical flex flex-col">
           <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3.5">
-            Thao tác nhanh
+            {t('dash_quick_actions')}
           </h3>
 
           <div className="space-y-2 flex-1 flex flex-col justify-between">
             {[
               {
-                title: 'Ghi chỉ số mới',
-                desc: 'Huyết áp, nhịp tim, đường huyết',
+                title: t('dash_act_log'),
+                desc: t('dash_act_log_desc'),
                 icon: Plus,
                 iconCls: 'bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400',
                 onClick: onOpenQuickLog,
               },
               {
-                title: 'Đánh giá lối sống AI',
-                desc: 'Không cần đo chỉ số sức khỏe',
+                title: t('dash_act_lifestyle'),
+                desc: t('dash_act_lifestyle_desc'),
                 icon: Sparkles,
                 iconCls: 'bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400',
                 onClick: onOpenLifestyleEval || scrollToAi,
               },
               {
-                title: 'Kế hoạch tuần',
-                desc: 'Checklist ăn uống & tập luyện',
+                title: t('dash_act_habits'),
+                desc: t('dash_act_habits_desc'),
                 icon: CalendarCheck,
                 iconCls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400',
                 onClick: () => onNavigateTab('habits'),
               },
               {
-                title: 'Phân tích chỉ số AI',
-                desc: 'Đánh giá xu hướng & gợi ý',
+                title: t('dash_act_ai'),
+                desc: t('dash_act_ai_desc'),
                 icon: Sparkles,
                 iconCls: 'bg-cyan-50 dark:bg-cyan-950/60 text-cyan-600 dark:text-cyan-400',
                 onClick: scrollToAi,
               },
               {
-                title: 'Gửi Bác sĩ',
-                desc: 'Tạo link chia sẻ kèm mã PIN',
+                title: t('dash_act_doctor'),
+                desc: t('dash_act_doctor_desc'),
                 icon: Stethoscope,
                 iconCls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400',
                 onClick: onOpenDoctorShare,
@@ -745,11 +773,15 @@ export default function DashboardBento({
               </div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {primaryFamily ? primaryFamily.name : 'Gia đình & Người thân'}
+                  {primaryFamily ? primaryFamily.name : lang === 'en' ? 'Family & Loved Ones' : 'Gia đình & Người thân'}
                 </h3>
                 <p className="text-[11px] text-slate-400">
                   {primaryFamily
-                    ? `${primaryFamily.members?.length || 0} thành viên đang kết nối`
+                    ? lang === 'en'
+                      ? `${primaryFamily.members?.length || 0} connected members`
+                      : `${primaryFamily.members?.length || 0} thành viên đang kết nối`
+                    : lang === 'en'
+                    ? 'Not in a family group yet'
                     : 'Chưa tham gia nhóm gia đình'}
                 </p>
               </div>
@@ -760,7 +792,7 @@ export default function DashboardBento({
               onClick={() => onNavigateTab('family')}
               className="inline-flex items-center gap-1 text-xs font-semibold text-teal-600 dark:text-teal-400 hover:text-teal-700 cursor-pointer"
             >
-              <span>Quản lý</span>
+              <span>{t('fam_btn_manage')}</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
             </button>
           </div>
@@ -823,17 +855,14 @@ export default function DashboardBento({
                 );
               })}
 
-              <div className="pt-3 mt-1 flex items-center justify-between text-[11px] text-slate-400">
-                <span className="flex items-center gap-1">
-                  <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
-                  Bảo vệ bởi Default Deny
-                </span>
+              <div className="pt-3 mt-1 flex items-center justify-end text-[11px] text-slate-400">
                 <button
                   type="button"
                   onClick={() => onNavigateTab('privacy')}
-                  className="text-teal-600 dark:text-teal-400 font-semibold hover:underline cursor-pointer"
+                  className="text-teal-600 dark:text-teal-400 font-semibold hover:underline cursor-pointer flex items-center gap-1"
                 >
-                  Cài đặt quyền riêng tư
+                  <ShieldCheck className="w-3.5 h-3.5 text-teal-600" />
+                  <span>{lang === 'en' ? 'Privacy settings' : 'Cài đặt quyền riêng tư'}</span>
                 </button>
               </div>
             </div>

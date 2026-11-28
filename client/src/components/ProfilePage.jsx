@@ -22,8 +22,10 @@ import {
 import { authService, healthRecordService } from '../services/api';
 import HealthRecordModal from './HealthRecordModal';
 import Human3DViewer from './Human3DViewer';
+import { useLanguage } from '../context/LanguageContext';
 
 export default function ProfilePage({ currentUser, onUpdateUser, onBack }) {
+  const { lang } = useLanguage();
   // Loading khi fetch dữ liệu từ server
   const [initialLoading, setInitialLoading] = useState(false);
   // Loading khi submit form
@@ -286,9 +288,13 @@ export default function ProfilePage({ currentUser, onUpdateUser, onBack }) {
             </button>
           )}
           <div>
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Hồ sơ cá nhân</h1>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
+              {lang === 'en' ? 'Personal Profile' : 'Hồ sơ cá nhân'}
+            </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Cập nhật thông tin thể trạng để mô hình 3D và các chỉ số sức khỏe hiển thị chuẩn xác nhất
+              {lang === 'en'
+                ? 'Keep your body metrics updated so your 3D model and health calculations stay accurate'
+                : 'Cập nhật thông tin thể trạng để mô hình 3D và các chỉ số sức khỏe hiển thị chuẩn xác nhất'}
             </p>
           </div>
         </div>

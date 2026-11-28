@@ -144,6 +144,20 @@ export const familyService = {
     const res = await api.post(`/families/${familyId}/members/${memberId}/nudge`, nudgeData);
     return res.data;
   },
+  updateMember: async (familyId, memberId, data) => {
+    const res = await api.put(`/families/${familyId}/members/${memberId}`, data);
+    return res.data;
+  },
+  uploadMemberAvatar: async (familyId, memberId, file) => {
+    const formData = new FormData();
+    formData.append('avatar', file);
+    const res = await api.post(`/families/${familyId}/members/${memberId}/avatar`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return res.data;
+  },
 };
 
 export const invitationService = {

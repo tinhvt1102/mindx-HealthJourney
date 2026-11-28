@@ -21,6 +21,7 @@ import {
   Activity,
   BellRing,
   HeartHandshake,
+  UserCog,
 } from 'lucide-react';
 import { familyService, invitationService } from '../services/api';
 import InvitationModal from './InvitationModal';
@@ -28,8 +29,11 @@ import MemberHealthDashboard from './MemberHealthDashboard';
 import DependentModal from './DependentModal';
 import CareNudgeModal from './CareNudgeModal';
 import HealthRecordModal from './HealthRecordModal';
+import FamilyMemberManageModal from './FamilyMemberManageModal';
+import { useLanguage } from '../context/LanguageContext';
 
-export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy }) {
+export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy, onUserUpdated }) {
+  const { lang, t } = useLanguage();
   // Danh sách các nhóm gia đình của user
   const [families, setFamilies] = useState([]);
   const [selectedFamilyId, setSelectedFamilyId] = useState(null);
@@ -59,6 +63,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
   const [nudgeTargetMember, setNudgeTargetMember] = useState(null);
   const [caregiverLogMember, setCaregiverLogMember] = useState(null);
   const [removingMemberId, setRemovingMemberId] = useState(null);
+  const [manageTargetMember, setManageTargetMember] = useState(null);
 
   // Thông báo phản hồi
   const [successMessage, setSuccessMessage] = useState('');
@@ -320,9 +325,13 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
             <Users className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-2xl font-bold text-slate-900">Quản lý nhóm Gia đình</h1>
+            <h1 className="text-2xl font-bold text-slate-900">
+              {lang === 'en' ? 'Family Group Management' : 'Quản lý nhóm Gia đình'}
+            </h1>
             <p className="text-sm text-slate-600 mt-1 leading-relaxed">
-              Mời người thân tham gia nhóm để cùng theo dõi sức khỏe và chăm sóc lẫn nhau.
+              {lang === 'en'
+                ? 'Invite loved ones, manage display names, assign roles & care for each other.'
+                : 'Mời người thân tham gia nhóm để cùng theo dõi sức khỏe và chăm sóc lẫn nhau.'}
             </p>
           </div>
         </div>
@@ -333,10 +342,10 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
               type="button"
               onClick={onNavigateToPrivacy}
               className="px-4 py-2.5 rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 text-teal-800 font-semibold text-sm flex items-center gap-2 transition-colors cursor-pointer"
-              title="Thiết lập quyền xem chỉ số cho các thành viên"
+              title={lang === 'en' ? 'Manage metric sharing permissions' : 'Thiết lập quyền xem chỉ số cho các thành viên'}
             >
               <ShieldCheck className="w-4 h-4 text-teal-600" />
-              <span>Cài đặt chia sẻ</span>
+              <span>{lang === 'en' ? 'Sharing Settings' : 'Cài đặt chia sẻ'}</span>
             </button>
           )}
 
@@ -346,7 +355,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
             className="px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-sm shadow-md shadow-teal-600/20 flex items-center gap-2 transition-all cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Tạo nhóm mới</span>
+            <span>{t('fam_btn_create')}</span>
           </button>
         </div>
       </div>
@@ -390,30 +399,34 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
           <div className="flex items-center justify-between">
             <h3 className="font-bold text-slate-900 text-lg flex items-center gap-2">
               <Users className="w-5 h-5 text-teal-600" />
-              <span>Thiết lập nhóm gia đình mới</span>
+              <span>{lang === 'en' ? 'Create New Family Group' : 'Thiết lập nhóm gia đình mới'}</span>
             </h3>
             <button
               type="button"
               onClick={() => setIsCreatingFamily(false)}
               className="text-slate-400 hover:text-slate-600 text-sm font-semibold cursor-pointer"
             >
-              Hủy bỏ
+              {t('cancel')}
             </button>
           </div>
           <form onSubmit={handleCreateFamily} className="space-y-4">
             <div>
               <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                Tên nhóm gia đình <span className="text-rose-500">*</span>
+                {lang === 'en' ? 'Family Group Name' : 'Tên nhóm gia đình'} <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
                 value={newFamilyName}
                 onChange={(e) => setNewFamilyName(e.target.value)}
-                placeholder="Ví dụ: Gia đình Nguyễn Hoàng, Tổ ấm nhỏ..."
+                placeholder={lang === 'en' ? 'e.g. Happy Family...' : 'Ví dụ: Gia đình Nguyễn Hoàng, Tổ ấm nhỏ...'}
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-sm transition-all"
                 maxLength={50}
               />
-              <p className="text-xs text-slate-500 mt-1">Từ 3 đến 50 ký tự. Bạn sẽ là người quản lý nhóm này.</p>
+              <p className="text-xs text-slate-500 mt-1">
+                {lang === 'en'
+                  ? '3 to 50 characters. You will become the Group Admin.'
+                  : 'Từ 3 đến 50 ký tự. Bạn sẽ là người quản lý nhóm này.'}
+              </p>
             </div>
             <div className="flex justify-end gap-3">
               <button
@@ -421,7 +434,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                 onClick={() => setIsCreatingFamily(false)}
                 className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
-                Hủy
+                {lang === 'en' ? 'Cancel' : 'Hủy'}
               </button>
               <button
                 type="submit"
@@ -429,7 +442,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                 className="px-5 py-2 rounded-xl text-sm font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-sm flex items-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                <span>Tạo nhóm</span>
+                <span>{lang === 'en' ? 'Create Group' : 'Tạo nhóm'}</span>
               </button>
             </div>
           </form>
@@ -494,7 +507,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
             <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                  Nhóm gia đình của bạn ({families.length})
+                  {lang === 'en' ? `Your Families (${families.length})` : `Nhóm gia đình của bạn (${families.length})`}
                 </span>
               </div>
 
@@ -517,7 +530,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                         <div className="font-bold text-sm truncate">{fam.name}</div>
                         <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
                           <Users className="w-3.5 h-3.5" />
-                          <span>{fam.members?.length || 1} thành viên</span>
+                          <span>{fam.members?.length || 1} {lang === 'en' ? 'members' : 'thành viên'}</span>
                           {isCreator && (
                             <span className="text-[10px] bg-teal-100 text-teal-800 font-bold px-1.5 py-0.2 rounded-sm ml-1">
                               Admin
@@ -535,17 +548,19 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
             {/* Ô duyệt mã lời mời bằng token trực tiếp */}
             <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-xs space-y-3">
               <span className="text-xs font-bold text-slate-600 uppercase tracking-wider block">
-                Tham gia bằng mã lời mời
+                {lang === 'en' ? 'Join via Invite Code' : 'Tham gia bằng mã lời mời'}
               </span>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Nếu người thân gửi cho bạn mã tham gia nhóm, hãy nhập mã vào đây:
+                {lang === 'en'
+                  ? 'If a relative sent you an invite code, paste it below:'
+                  : 'Nếu người thân gửi cho bạn mã tham gia nhóm, hãy nhập mã vào đây:'}
               </p>
               <form onSubmit={handleReviewManualToken} className="space-y-2">
                 <input
                   type="text"
                   value={manualToken}
                   onChange={(e) => setManualToken(e.target.value)}
-                  placeholder="Dán mã lời mời vào đây..."
+                  placeholder={lang === 'en' ? 'Paste invite code here...' : 'Dán mã lời mời vào đây...'}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
                 />
                 <button
@@ -553,7 +568,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                   disabled={!manualToken.trim()}
                   className="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold cursor-pointer disabled:opacity-50 transition-colors"
                 >
-                  Kiểm tra mã
+                  {lang === 'en' ? 'Verify Code' : 'Kiểm tra mã'}
                 </button>
               </form>
             </div>
@@ -577,14 +592,16 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                         {isCurrentAdmin() && (
                           <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-100 text-teal-800 flex items-center gap-1">
                             <ShieldCheck className="w-3.5 h-3.5" />
-                            Trưởng nhóm
+                            {t('fam_role_admin')}
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-slate-500 mt-1">
-                        Ngày tạo:{' '}
+                        {lang === 'en' ? 'Created: ' : 'Ngày tạo: '}
                         {currentFamily.createdAt
-                          ? new Date(currentFamily.createdAt).toLocaleDateString('vi-VN')
+                          ? new Date(currentFamily.createdAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN')
+                          : lang === 'en'
+                          ? 'Just created'
                           : 'Mới tạo'}
                       </p>
                     </div>
@@ -594,26 +611,30 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                         type="button"
                         onClick={() => setIsDependentModalOpen(true)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-xs font-bold cursor-pointer transition-colors"
-                        title="Thêm hồ sơ phụ thuộc cho ông bà hoặc trẻ nhỏ không dùng smartphone"
+                        title={lang === 'en' ? 'Add dependent profile for elderly/kids' : 'Thêm hồ sơ phụ thuộc cho ông bà hoặc trẻ nhỏ không dùng smartphone'}
                       >
                         <HeartHandshake className="w-3.5 h-3.5" />
-                        <span>+ Hồ sơ phụ thuộc</span>
+                        <span>{t('fam_btn_dependent')}</span>
                       </button>
                       <div className="text-xs font-semibold px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700">
-                      Tổng số: {currentFamily.members?.length || 0} thành viên
-                    </div>
+                        {lang === 'en'
+                          ? `Total: ${currentFamily.members?.length || 0} members`
+                          : `Tổng số: ${currentFamily.members?.length || 0} thành viên`}
+                      </div>
                     </div>
                   </div>
 
                   {/* Danh sách thành viên */}
                   <div className="space-y-3">
                     <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                      Thành viên trong nhóm
+                      {t('fam_members_heading')}
                     </h3>
                     <div className="divide-y divide-slate-100">
                       {currentFamily.members?.map((member, index) => {
                         const userObj = member.userId || {};
-                        const displayName = userObj.name || userObj.fullName || userObj.email || 'Thành viên';
+                        const baseName = userObj.name || userObj.fullName || userObj.email || 'Thành viên';
+                        const displayName = member.nickname?.trim() || baseName;
+                        const memberAvatar = userObj.avatarUrl || userObj.avatar;
                         const isMemberAdmin = member.role === 'ADMIN';
                         const isDependent = Boolean(userObj.isDependent || member.role === 'DEPENDENT');
                         const currentUserId = (currentUser?._id || currentUser?.id)?.toString();
@@ -626,14 +647,21 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                         return (
                           <div key={member._id || index} className="py-3 flex items-center justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 ${
+                              <div className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold text-white shrink-0 overflow-hidden ${
                                 isMemberAdmin ? 'bg-teal-600' : isDependent ? 'bg-indigo-500' : 'bg-slate-600'
                               }`}>
-                                {displayName.charAt(0).toUpperCase()}
+                                {memberAvatar ? (
+                                  <img src={memberAvatar} alt={displayName} className="w-full h-full object-cover" />
+                                ) : (
+                                  displayName.charAt(0).toUpperCase()
+                                )}
                               </div>
                               <div className="min-w-0">
-                                <div className="text-sm font-semibold text-slate-900 truncate">
-                                  {displayName}
+                                <div className="text-sm font-semibold text-slate-900 truncate flex items-center gap-1.5">
+                                  <span className="truncate">{displayName}</span>
+                                  {member.nickname?.trim() && member.nickname.trim() !== baseName && (
+                                    <span className="text-[11px] font-normal text-slate-400 truncate">({baseName})</span>
+                                  )}
                                 </div>
                                 <div className="text-xs text-slate-500 truncate">
                                   {isDependent
@@ -646,12 +674,21 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                             <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
                               <button
                                 type="button"
+                                onClick={() => setManageTargetMember(member)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200/80 border border-slate-200 transition-all cursor-pointer"
+                                title={lang === 'en' ? 'Rename, set avatar & permissions' : 'Đặt tên trong nhóm, đổi ảnh & phân quyền'}
+                              >
+                                <UserCog className="w-3.5 h-3.5 text-teal-600" />
+                                <span>{t('fam_btn_manage')}</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => setSelectedMemberForDashboard(member)}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 transition-all cursor-pointer shadow-2xs"
                                 title="Xem tổng quan sức khỏe theo phân quyền"
                               >
                                 <Activity className="w-3.5 h-3.5 text-emerald-600" />
-                                <span>Xem sức khỏe</span>
+                                <span>{t('fam_btn_health')}</span>
                               </button>
                               {isCaregiverForThis && (
                                 <button
@@ -661,7 +698,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                                   title={`Ghi chỉ số sức khỏe hộ cho ${displayName}`}
                                 >
                                   <Plus className="w-3.5 h-3.5" />
-                                  <span>Ghi hộ</span>
+                                  <span>{t('fam_btn_log_for')}</span>
                                 </button>
                               )}
 
@@ -670,10 +707,10 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                                   type="button"
                                   onClick={() => setNudgeTargetMember(member)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-all cursor-pointer shadow-2xs"
-                                  title={`Gửi lời nhắc đo chỉ số / uống thuốc tới ${displayName}`}
+                                  title={`${t('fam_btn_nudge')} ${displayName}`}
                                 >
                                   <BellRing className="w-3.5 h-3.5" />
-                                  <span className="hidden sm:inline">Nhắc nhở</span>
+                                  <span className="hidden sm:inline">{t('fam_btn_nudge')}</span>
                                 </button>
                               )}
 
@@ -694,10 +731,11 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                                   ? 'bg-teal-50 text-teal-700 border border-teal-200' 
                                   : 'bg-slate-100 text-slate-600'
                               }`}>
-                                {isMemberAdmin ? 'Trưởng nhóm' : isDependent ? 'Phụ thuộc' : 'Thành viên'}
+                                {isMemberAdmin ? t('fam_role_admin') : isDependent ? t('fam_role_dependent') : t('fam_role_member')}
                               </span>
                               <span className="text-[11px] text-slate-400 hidden sm:inline">
-                                Tham gia: {member.joinedAt ? new Date(member.joinedAt).toLocaleDateString('vi-VN') : '—'}
+                                {lang === 'en' ? 'Joined: ' : 'Tham gia: '}
+                                {member.joinedAt ? new Date(member.joinedAt).toLocaleDateString(lang === 'en' ? 'en-US' : 'vi-VN') : '—'}
                               </span>
                             </div>
                           </div>
@@ -716,10 +754,14 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                       </div>
                       <div>
                         <h3 className="font-bold text-slate-900 text-base">
-                          Mời thành viên mới vào gia đình
+                          {lang === 'en' ? 'Invite New Family Member' : 'Mời thành viên mới vào gia đình'}
                         </h3>
                         <p className="text-xs text-slate-600 mt-0.5">
-                          Gửi lời mời qua Email. Lời mời sẽ có hiệu lực trong vòng <strong>48 giờ</strong>.
+                          {lang === 'en' ? (
+                            <>Send an email invitation. Valid for <strong>48 hours</strong>.</>
+                          ) : (
+                            <>Gửi lời mời qua Email. Lời mời sẽ có hiệu lực trong vòng <strong>48 giờ</strong>.</>
+                          )}
                         </p>
                       </div>
                     </div>
@@ -728,7 +770,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                     <form onSubmit={handleSendInvite} className="space-y-4 pt-1">
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1.5">
-                          Địa chỉ Email người thân <span className="text-rose-500">*</span>
+                          {lang === 'en' ? 'Member Email Address' : 'Địa chỉ Email người thân'} <span className="text-rose-500">*</span>
                         </label>
                         <div className="flex flex-col sm:flex-row gap-2.5">
                           <div className="relative flex-1">
@@ -737,7 +779,7 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                               type="email"
                               value={inviteEmail}
                               onChange={(e) => setInviteEmail(e.target.value)}
-                              placeholder="Ví dụ: ong_ba@gmail.com, vo_chong@gmail.com..."
+                              placeholder={lang === 'en' ? 'e.g. mom@gmail.com, spouse@gmail.com...' : 'Ví dụ: ong_ba@gmail.com, vo_chong@gmail.com...'}
                               className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-sm transition-all"
                             />
                           </div>
@@ -749,12 +791,12 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
                             {inviting ? (
                               <>
                                 <Loader2 className="w-4 h-4 animate-spin" />
-                                <span>Đang gửi...</span>
+                                <span>{lang === 'en' ? 'Sending...' : 'Đang gửi...'}</span>
                               </>
                             ) : (
                               <>
                                 <UserPlus className="w-4 h-4" />
-                                <span>Gửi lời mời</span>
+                                <span>{lang === 'en' ? 'Send Invite' : 'Gửi lời mời'}</span>
                               </>
                             )}
                           </button>
@@ -855,6 +897,25 @@ export default function FamilyPage({ currentUser, onBack, onNavigateToPrivacy })
             `Đã ghi hộ chỉ số mới cho "${caregiverLogMember?.fullName || caregiverLogMember?.name}"!`
           );
         }}
+      />
+
+      {/* Modal quản lý thành viên: đặt tên trong nhóm, đổi ảnh đại diện & phân quyền */}
+      <FamilyMemberManageModal
+        isOpen={Boolean(manageTargetMember)}
+        onClose={() => setManageTargetMember(null)}
+        family={currentFamily}
+        member={manageTargetMember}
+        currentUser={currentUser}
+        onFamilyUpdated={(updatedFamily) => {
+          if (updatedFamily) setCurrentFamily(updatedFamily);
+          setSuccessMessage(
+            lang === 'en'
+              ? 'Family member settings & permissions updated!'
+              : 'Đã cập nhật tên gọi, ảnh đại diện & phân quyền thành viên!'
+          );
+        }}
+        onCurrentUserUpdated={onUserUpdated}
+        onNavigateToPrivacy={onNavigateToPrivacy}
       />
 
       {/* Modal duyệt lời mời bằng Token thủ công */}

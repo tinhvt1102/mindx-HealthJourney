@@ -10,6 +10,8 @@ import InvitationModal from './components/InvitationModal';
 import AiSummaryCard from './components/AiSummaryCard';
 import NotificationBell from './components/NotificationBell';
 import ThemeToggle from './components/ThemeToggle';
+import LanguageToggle from './components/LanguageToggle';
+import { useLanguage } from './context/LanguageContext';
 import DoctorShareModal from './components/DoctorShareModal';
 import DoctorQuickViewPage from './components/DoctorQuickViewPage';
 import MobileBottomNav from './components/MobileBottomNav';
@@ -46,11 +48,12 @@ const QUICK_SEARCH_ITEMS = [
   { label: 'Huyết áp, Nhịp tim, Đường huyết, Cân nặng', desc: 'Xem lịch sử & biểu đồ chi tiết', tab: 'health' },
   { label: 'Kế hoạch tuần & Thói quen', desc: 'Tick checklist ăn uống, tập luyện', tab: 'habits' },
   { label: 'Gia đình & Người thân', desc: 'Quản lý nhóm & nhắc người thân', tab: 'family' },
-  { label: 'Quyền riêng tư & Chia sẻ', desc: 'Ma trận phân quyền Default Deny', tab: 'privacy' },
+  { label: 'Quyền riêng tư & Chia sẻ', desc: 'Quản lý quyền xem chỉ số gia đình', tab: 'privacy' },
   { label: 'Hồ sơ cá nhân', desc: 'Chiều cao, ngày sinh & thông tin', tab: 'profile' },
 ];
 
 export default function App() {
+  const { lang, t } = useLanguage();
   const [currentUser, setCurrentUser] = useState(null);
   const [currentTab, setCurrentTab] = useState('dashboard');
 
@@ -210,8 +213,28 @@ export default function App() {
   const avatarUrl = currentUser.avatar || currentUser.avatarUrl;
   const displayName = currentUser.fullName || currentUser.name || currentUser.email;
   const activeTabMeta = TAB_META[currentTab] || TAB_META.dashboard;
+  const TAB_TITLE_MAP = {
+    dashboard: t('title_dashboard'),
+    health: t('title_health'),
+    habits: t('title_habits'),
+    family: t('title_family'),
+    privacy: t('title_privacy'),
+    profile: t('title_profile'),
+  };
+  const localizedTabTitle = TAB_TITLE_MAP[currentTab] || activeTabMeta.title;
   const ActiveTabIcon = activeTabMeta.icon;
-  const filteredSearchItems = QUICK_SEARCH_ITEMS.filter((item) => {
+  const QUICK_SEARCH_LIST =
+    lang === 'en'
+      ? [
+          { label: 'Health Overview', desc: 'Dashboard & weekly trends', tab: 'dashboard' },
+          { label: 'Blood Pressure, Heart Rate, Blood Sugar, Weight', desc: 'Detailed history & charts', tab: 'health' },
+          { label: 'Weekly Habit Plan', desc: 'Diet, workout & lifestyle checklist', tab: 'habits' },
+          { label: 'Family & Loved Ones', desc: 'Manage groups, names & permissions', tab: 'family' },
+          { label: 'Privacy & Sharing', desc: 'Health metric sharing permissions', tab: 'privacy' },
+          { label: 'Personal Profile', desc: 'Height, date of birth & info', tab: 'profile' },
+        ]
+      : QUICK_SEARCH_ITEMS;
+  const filteredSearchItems = QUICK_SEARCH_LIST.filter((item) => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
     return item.label.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q);
@@ -264,7 +287,7 @@ export default function App() {
               <div className="hidden md:flex items-center gap-2.5 min-w-0">
                 <ActiveTabIcon className="w-5 h-5 text-teal-600 dark:text-teal-400 shrink-0" />
                 <h1 className="font-bold text-slate-900 dark:text-white text-base truncate">
-                  {activeTabMeta.title}
+                  {localizedTabTitle}
                 </h1>
               </div>
             </div>
@@ -279,7 +302,7 @@ export default function App() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onFocus={() => setIsSearchFocused(true)}
                   onBlur={() => setTimeout(() => setIsSearchFocused(false), 160)}
-                  placeholder="Tìm chỉ số, kế hoạch tuần, gia đình..."
+                  placeholder={t('search_placeholder')}
                   className="w-full h-9 pl-9 pr-4 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 border border-transparent focus:border-teal-300 dark:focus:border-teal-700 focus:bg-white dark:focus:bg-slate-900 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none transition-all"
                 />
               </div>
@@ -288,7 +311,7 @@ export default function App() {
                 <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl py-1.5 z-50">
                   {filteredSearchItems.length === 0 ? (
                     <div className="px-4 py-3 text-xs text-slate-400 text-center">
-                      Không tìm thấy mục phù hợp
+                      {t('search_empty')}
                     </div>
                   ) : (
                     filteredSearchItems.map((item) => (
@@ -324,9 +347,10 @@ export default function App() {
                 className="hidden sm:flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-sm shadow-teal-600/20 transition-all cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span>Ghi chỉ số</span>
+                <span>{t('nav_quick_log')}</span>
               </button>
 
+              <LanguageToggle />
               <ThemeToggle />
               <NotificationBell />
 
@@ -352,7 +376,7 @@ export default function App() {
                   <span className="text-xs font-bold text-slate-800 dark:text-slate-100 block max-w-[110px] truncate">
                     {displayName}
                   </span>
-                  <span className="text-[10px] text-slate-400 block">Thành viên</span>
+                  <span className="text-[10px] text-slate-400 block">{lang === 'en' ? 'Member' : 'Thành viên'}</span>
                 </div>
               </button>
             </div>
@@ -396,6 +420,7 @@ export default function App() {
             currentUser={currentUser}
             onBack={() => setCurrentTab('dashboard')}
             onNavigateToPrivacy={() => setCurrentTab('privacy')}
+            onUserUpdated={handleUpdateUser}
           />
         ) : currentTab === 'privacy' ? (
           <PrivacyMatrixPage
